@@ -101,7 +101,7 @@ details>summary{cursor:pointer;font-weight:600}
 <div id="sres"></div>
 <div id="panel"></div>
 <div class="adm admbox" id="addbox"><div class="hint"><b>🛠 アパート・目印の追加</b></div><div class="bar" style="margin:4px 0"><button id="addBtn">📍 アパートを追加</button><button id="lmBtn">🟣 目印を追加</button></div><div class="row"><input id="llin" placeholder="緯度, 経度（例: 34.123456, 133.987654）" autocomplete="off" style="flex:1;min-width:0"><button id="lladd">数字でアパートを追加</button></div></div>
-<div id="lwrap"><div class="bar" style="margin-top:6px"><button id="lbase">🛰 航空写真に切り替え</button><button id="lloc">📍 現在地</button></div><p class="hint" style="margin:0 0 6px;font-size:12px">※現在地は、この端末の画面だけに表示され、他の人には共有されません。表示し続けると電池が減りやすいので、使い終わったら「現在地を消す」を押してください。</p><div id="lmap"></div></div>
+<div id="lwrap"><div class="bar" style="margin-top:6px"><button id="lbase">🛰 航空写真</button><button id="lloc">📍 現在地</button></div><p class="hint" style="margin:0 0 6px;font-size:12px">※現在地は、この端末の画面だけに表示され、他の人には共有されません。表示し続けると電池が減りやすいので、使い終わったら「現在地を消す」を押してください。</p><div id="lmap"></div></div>
 <div class="card" id="info"><div class="legend" id="legend"></div>
 <p class="hint">※「会えた」「ポスティング」の部屋は、訪問から6か月たつと、色が消えて白に戻ります。他の結果（不在・空き家・訪問拒否・訪問不要）は、色が残ります。履歴は、どれも残ります。</p>
 <p class="hint">※データは共有スプレッドシートに保存され、合言葉を知るメンバーと共通です（読み込めない環境ではこの端末に保存）。</p></div>
@@ -438,7 +438,7 @@ if(!(Math.abs(la)<=90&&Math.abs(ln)<=180)){setSt("⚠ 数字が範囲外です�
 addPinLL(la,ln,true);$("llin").value=""}
 $("lladd").onclick=addByNum;
 $("llin").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();addByNum()}});
-function setBase(k){if(!LM||LBase===k)return;LM.removeLayer(LTs[LBase]);LBase=k;LTs[k].addTo(LM);$("lbase").textContent=k==="std"?"🛰 航空写真に切り替え":"🗺 標準地図に切り替え"}
+function setBase(k){if(!LM||LBase===k)return;LM.removeLayer(LTs[LBase]);LBase=k;LTs[k].addTo(LM);$("lbase").textContent=k==="std"?"🛰 航空写真":"🗺 標準地図"}
 $("lbase").onclick=()=>setBase(LBase==="std"?"ph":"std");
 let ME=null,MEC=null,MEW=null,MEP=null;
 function meDraw(){if(!LM||!MEP)return;const ll=[MEP.lat,MEP.lng];
@@ -497,7 +497,7 @@ function drawPanel(focusName){const el=$("panel");const p=S.pins.find(x=>x.id===
 if(!p){const lm=S.lms.find(x=>x.id===selL);if(lm){drawLmPanel(lm,focusName);return}el._pid=null;el.innerHTML="";return}
 if(el._pid!==p.id){selMode=false;selSet.clear()}
 const sw=p.lat!=null,first=!(SW.ids[SW.i]===p.id&&SW.i>0);
-let h=`<div class="card">${sw?`<div class="swnav"><button data-nav="-1" ${first?"disabled":""}>◀ 前へ</button><span>左右にフリック<br>でも切り替え</span><button data-nav="1">次の近くへ ▶</button></div>`:""}<div class="row"><input id="pname" ${(RO||!adminOn)?"readonly":""} value="${esc(p.name)}" style="flex:1 1 100%;min-width:0;font-weight:700">${p.lat!=null?`<a class="gm" href="${routeUrl(p)}" target="_blank" rel="noopener">🧭 ルート案内</a>`:""}</div>
+let h=`<div class="card">${sw?`<div class="swnav"><button data-nav="-1" ${first?"disabled":""}>◀ 前へ</button><span>左右にフリック<br>でも切り替え</span><button data-nav="1">次へ ▶</button></div>`:""}<div class="row"><input id="pname" ${(RO||!adminOn)?"readonly":""} value="${esc(p.name)}" style="flex:1 1 100%;min-width:0;font-weight:700">${p.lat!=null?`<a class="gm" href="${routeUrl(p)}" target="_blank" rel="noopener">🧭 ルート案内</a>`:""}</div>
 ${roomsHtml(p)}${ROOMLEG}<div class="adm admbox"><div class="hint"><b>🛠 このアパートの管理</b></div><div class="row"><button id="pmove" class="${moveMode?"on":""}">${moveMode?"地図をタップ…":"📍 移動"}</button><button id="pdel" class="x">🗑 このアパートを削除（部屋情報も消えます）</button></div>${selHtml()}<div class="row"><input id="rin" placeholder="部屋番号（例: 101,102 または 201-208）" style="flex:1"><button id="radd">部屋を追加</button></div><div class="row"><span class="hint">エリア変更</span><select id="parea" style="font:inherit;padding:6px">${S.areas.map(a=>`<option value="${a.id}" ${a.id===p.area?"selected":""}>${esc(a.name)}</option>`).join("")}</select></div></div></div>`;
 const r=selMode?null:p.rooms.find(x=>x.no===selR);
 if(r){const vs=[...r.visits].sort((a,b)=>a.d<b.d?1:-1);
