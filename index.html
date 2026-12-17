@@ -73,6 +73,8 @@ details>summary{cursor:pointer;font-weight:600}
 .lbox label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
 .lbox input{width:100%;padding:10px 12px}
 #lgErr{color:#dc2626;font-size:13px;min-height:20px;margin:8px 0 0}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9998;background:rgba(28,31,38,.92);color:#fff;padding:10px 16px;border-radius:24px;font-size:13px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none;opacity:0;transition:opacity .2s}
+#toast.show{opacity:1}
 </style></head><body>
 <div class="hdr"><h1>🏢 訪問履歴マップ</h1><button id="candBtn">🚶 今日の候補</button><button id="dashBtn">📊 集計</button><button id="adminBtn">🛠 管理</button><button id="authBtn" title="名前・合言葉の変更">🔑</button></div>
 <div id="st" class="hint" style="position:sticky;top:0;z-index:5;background:var(--bg);padding:4px 0;font-size:14px;min-height:21px;margin:0 0 6px">確認中…</div>
@@ -92,6 +94,7 @@ details>summary{cursor:pointer;font-weight:600}
     </div>
   </div>
 </div>
+<div id="toast" role="status" aria-live="polite"></div>
 <div class="adm admbox" style="margin:0 0 8px"><b>🛠 管理モード</b><span class="hint"> エリア・アパート・部屋の追加／変更／削除ができます。終わったら「管理を終わる」を押してください。</span></div>
 <div id="cand"></div>
 <div id="dash"></div>
@@ -188,7 +191,8 @@ const askLogin=(msg,canCancel)=>{
     ni.value=auth.name||"";pi.value="";er.textContent=msg||"";
     cc.style.display=canCancel?"":"none";
     m.style.display="flex";
-    const close=()=>{m.style.display="none";loginOpen=false};
+    if(canCancel&&window.__syncHist)window.__syncHist();
+    const close=()=>{m.style.display="none";loginOpen=false;if(window.__syncHist)window.__syncHist()};
     cc.onclick=()=>{close();resolve(false)};
     const submit=async()=>{
       const nm=ni.value.trim(),pw=pi.value.trim();
@@ -275,6 +279,8 @@ return{
 const COL=["#15803d","#fb923c","#facc15","#a3e635","#38bdf8","#9ca3af","#f472b6","#b91c1c","#4B0082"];
 const LBL=["会えた","不在1回目","不在2回目","不在3回目","不在4回目以上","空き家","ポスティング","訪問拒否","訪問不要"];
 let S={areas:[{id:"a1",name:"エリア1",bg:""}],pins:[],lms:[]},selP=null,selR=null,selL=null,addMode=false,selA="a1",showSet=false,adminOn=false,candOn=false,CP=null;
+let histReady=false,inPop=false,curH=0,histBusy=false,histTimer=null,histQueued=false,userActed=false,toastTimer=null;
+function syncHist(){if(!histReady||inPop||histQueued)return;histQueued=true;Promise.resolve().then(syncHistNow)}
 function fix(o){o.pins=o.pins||[];o.areas=Array.isArray(o.areas)?o.areas:[];o.lms=Array.isArray(o.lms)?o.lms:[];
 if(!o.areas.length)o.areas.push({id:"a1",name:"エリア1",bg:o.bg||""});
 delete o.bg;const ids=new Set(o.areas.map(a=>a.id));
@@ -372,7 +378,7 @@ for(const p of S.pins){const rs=(p.rooms||[]).map(r=>({r,n:absCount(r)})).filter
 if(!total)return '<p class="hint" style="margin:0 0 8px">不在4回以上の部屋はありません</p>';
 G.sort((a,b)=>order(a.p.area)-order(b.p.area)||a.p.name.localeCompare(b.p.name,"ja",{numeric:true}));
 return '<div class="card" style="margin:0 0 8px;padding:6px"><div class="hint" style="margin:2px 4px">🚪 不在4回以上 '+total+'室（'+G.length+'件のアパート）。部屋をタップすると開きます</div><div style="max-height:320px;overflow-y:auto;overscroll-behavior:auto">'+G.map(g=>{const a=S.areas.find(x=>x.id===g.p.area);return `<div style="border-top:1px solid var(--bd);padding:6px 4px"><div>${esc(g.p.name)} <span class="hint">（${esc(a?a.name:"")}）</span></div><div class="row" style="margin:4px 0 0">${g.rs.map(x=>`<button class="sr" data-id="${g.p.id}" data-r="${esc(x.r.no)}" style="border:2px solid ${COL[4]}">${esc(x.r.no)} <span class="hint">${x.n}回</span></button>`).join("")}</div></div>`}).join("")+'</div></div>'}
-function drawSearch(){const q=kn($("sq").value.trim());const el=$("sres");if(!q){el.innerHTML="";return}
+function drawSearch(){syncHist();const q=kn($("sq").value.trim());const el=$("sres");if(!q){el.innerHTML="";return}
 const isRef=(q==="拒否"||q==="訪問拒否"),isAbs=(q==="不在");
 const hits=[];for(const p of S.pins){if(kn(p.name).includes(q)){hits.push({p});continue}let f=null;for(const r of p.rooms||[]){const v=(r.visits||[]).find(x=>kn(x.m).includes(q));if(v){f={p,r,v};break}}if(f)hits.push(f)}
 const lh=S.lms.filter(l=>kn(l.name).includes(q));
@@ -453,7 +459,7 @@ $("lloc").onclick=()=>{if(!LM)return;if(MEW!=null){meStop();return}if(!navigator
 setSt("現在地を取得中…");$("lloc").textContent="取得中…（タップで中止）";let first=true;
 MEW=navigator.geolocation.watchPosition(p=>{MEP={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy||0};meDraw();$("lloc").textContent="現在地を消す";$("lloc").classList.add("on");if(first){first=false;meGo(17)}},
 e=>{setSt("⚠ 現在地を取得できません（"+e.message+"）",true);if(first){navigator.geolocation.clearWatch(MEW);MEW=null;$("lloc").textContent="📍 現在地"}},{enableHighAccuracy:true,maximumAge:5000,timeout:15000})};
-function drawMap(){const A=curArea();selA=A.id;$("lmap").style.cursor=(addMode||moveMode)?"crosshair":"";showLM(A);
+function drawMap(){syncHist();const A=curArea();selA=A.id;$("lmap").style.cursor=(addMode||moveMode)?"crosshair":"";showLM(A);
 $("addBtn").classList.toggle("on",addMode===true);$("addBtn").textContent=addMode===true?"地図をタップして配置…":"📍 アパートを追加";
 $("lmBtn").classList.toggle("on",addMode==="lm");$("lmBtn").textContent=addMode==="lm"?"地図をタップして配置…":"🟣 目印を追加"}
 let moveMode=false;
@@ -466,7 +472,7 @@ let selMode=false;const selSet=new Set();let dashOn=false,dashM=6;
 function dashData(m){const cu=cutoff(m);const rows=S.areas.map(a=>{const c={n:a.name,tot:0,met:0,ab:0,vac:0,ref:0,nv:0,cov:0};
 S.pins.filter(p=>p.area===a.id).forEach(p=>(p.rooms||[]).forEach(r=>{const s=stat(r,cu);c.tot++;if(s===0)c.met++;if(s>=1&&s<=4&&r.visits.some(x=>x.d>=cu))c.ab++;if(s===5)c.vac++;if(s===7)c.ref++;if(s===8)c.nv++;if(s===0||s===6||(s>=1&&s<=4&&r.visits.some(x=>x.d>=cu)))c.cov++}));return c});
 const all=rows.reduce((x,c)=>{["tot","met","ab","vac","ref","nv","cov"].forEach(k=>x[k]+=c[k]);return x},{n:"全体",tot:0,met:0,ab:0,vac:0,ref:0,nv:0,cov:0});return{rows:rows,all:all}}
-function drawDash(){const el=$("dash");if(!dashOn){el.innerHTML="";return}
+function drawDash(){syncHist();const el=$("dash");if(!dashOn){el.innerHTML="";return}
 const D=dashData(dashM),pl=dashM===6?"6か月":"1年",pc=c=>{const d=c.tot-c.vac-c.ref-c.nv;return d>0?c.cov/d*100:null};
 const row=(c,b,i)=>{const v=pc(c);const w=v==null?0:Math.min(100,v);const bg=b?"rgba(128,128,128,.24)":(i%2?"rgba(128,128,128,.14)":"transparent");const op=`linear-gradient(${bg},${bg}),var(--card)`;const tb=b?"position:sticky;bottom:0;z-index:1;border-top:2px solid var(--bd);font-weight:700;":"";const t=`style="background:${op};${tb}"`;
 return `<tr><td style="text-align:left;position:sticky;left:0;z-index:${b?3:1};box-shadow:1px 0 0 var(--bd);background:${op};${tb}">${esc(c.n)}</td><td ${t}>${c.tot}</td><td ${t}>${c.met}</td><td ${t}>${c.ab}</td><td ${t}>${c.vac}</td><td ${t}>${c.ref}</td><td ${t}>${c.nv}</td><td style="background:linear-gradient(90deg,#15803d55 ${w}%,transparent ${w}%),${op};${tb}">${v==null?"―":Math.round(v)+"%"}</td></tr>`};
@@ -493,7 +499,7 @@ $("lname").onchange=e=>{if(RO||!adminOn){e.target.value=l.name;return}l.name=e.t
 $("lmove").onclick=()=>{moveMode=!moveMode;addMode=false;setSt(moveMode?"地図をタップして、新しい位置を選んでください":"");drawMap();drawPanel()};
 $("ldel").onclick=e=>sure(e.currentTarget,()=>{S.lms=S.lms.filter(x=>x!==l);selL=null;save();drawMap();drawPanel()})}
 let SW={ids:[],i:0,o:null};
-function drawPanel(focusName){const el=$("panel");const p=S.pins.find(x=>x.id===selP);
+function drawPanel(focusName){syncHist();const el=$("panel");const p=S.pins.find(x=>x.id===selP);
 if(!p){const lm=S.lms.find(x=>x.id===selL);if(lm){drawLmPanel(lm,focusName);return}el._pid=null;el.innerHTML="";return}
 if(el._pid!==p.id){selMode=false;selSet.clear()}
 const sw=p.lat!=null,first=!(SW.ids[SW.i]===p.id&&SW.i>0);
@@ -649,7 +655,7 @@ $("dashBtn").onclick=()=>{dashOn=!dashOn;if(dashOn)closeMenus("dash");$("dashBtn
 $("adminBtn").onclick=()=>{if(RO)return;if(!adminOn)closeMenus("admin");setAdmin(!adminOn)};
 function setAdmin(on){adminOn=on;document.body.classList.toggle("am",adminOn);const b=$("adminBtn");b.classList.toggle("pri",adminOn);b.textContent=adminOn?"✔ 管理を終わる":"🛠 管理";
 if(!adminOn){addMode=false;moveMode=false;selMode=false;selSet.clear()}showSet=adminOn;drawTabs();drawAset();drawMap();drawPanel()}
-function drawCand(){const el=$("cand");if(!candOn){el.innerHTML="";return}
+function drawCand(){syncHist();const el=$("cand");if(!candOn){el.innerHTML="";return}
 if(!CP){el.innerHTML='<div class="card" style="margin:0 0 8px">現在地を取得中…</div>';return}
 const R=6371e3,r=x=>x*Math.PI/180,L=[],cut=cutoff();
 S.pins.forEach(p=>{if(p.lat==null||p.lng==null)return;let last="";
@@ -672,6 +678,67 @@ CP=null;drawCand();
 navigator.geolocation.getCurrentPosition(q=>{CP={lat:q.coords.latitude,lng:q.coords.longitude,src:"現在地"};drawCand()},fb,{enableHighAccuracy:true,maximumAge:10000,timeout:15000})}
 $("candBtn").onclick=()=>{candOn=!candOn;if(candOn)closeMenus("cand");$("candBtn").classList.toggle("on",candOn);if(candOn)getCand();else drawCand()};
 $("authBtn").onclick=()=>{claude.switchUser()};
+
+const showToast=(msg,ms)=>{const t=$("toast");if(!t)return;t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),ms||2500)};
+const isLoginCancelable=()=>{const m=$("loginModal"),c=$("lgCancel");return !!(m&&m.style.display==="flex"&&c&&c.style.display!=="none")};
+const uiDepth=()=>{let d=0;if(candOn||dashOn||adminOn)d++;if($("sq")&&$("sq").value.trim())d++;if(selP||selL)d++;if(addMode||moveMode)d++;if(selR||selMode)d++;if(editV)d++;if(isLoginCancelable())d++;return d};
+function syncHistNow(){
+  histQueued=false;
+  if(histBusy)return;
+  const ud=uiDepth();
+  if(!userActed&&ud===0)return;
+  const target=1+ud;
+  if(target>curH){
+    while(curH<target){curH++;try{history.pushState({app:1,h:curH},"")}catch(e){break}}
+  }else if(target<curH){
+    const diff=target-curH;
+    histBusy=true;
+    clearTimeout(histTimer);
+    histTimer=setTimeout(()=>{histBusy=false},400);
+    try{history.go(diff)}catch(e){histBusy=false;curH=target}
+  }
+}
+const armGuard=()=>{
+  const t=$("toast");if(t&&t.classList.contains("show"))t.classList.remove("show");
+  if(!userActed){
+    userActed=true;
+    if(curH===0&&!histBusy){curH=1;try{history.pushState({app:1,h:1},"")}catch(e){}}
+  }
+};
+histReady=true;
+window.__syncHist=syncHist;
+try{history.replaceState({app:1,h:0},"")}catch(e){}
+document.addEventListener("pointerdown",armGuard,{capture:true,passive:true});
+document.addEventListener("keydown",armGuard,{capture:true,passive:true});
+window.addEventListener("popstate",e=>{
+  const nh=(e.state&&e.state.app&&typeof e.state.h==="number")?e.state.h:0;
+  if(histBusy){histBusy=false;clearTimeout(histTimer);curH=nh;syncHist();return}
+  const prevH=curH;
+  curH=nh;
+  if(nh>=prevH)return;
+  inPop=true;
+  try{
+    if(isLoginCancelable()){$("lgCancel").click()}
+    else if(editV){editV=null;drawPanel()}
+    else if(addMode||moveMode){addMode=false;moveMode=false;setSt("");drawMap();drawPanel()}
+    else if(selMode){selMode=false;selSet.clear();drawPanel()}
+    else if(selR){selR=null;selT=null;drawPanel()}
+    else if(selP||selL){selP=null;selR=null;selL=null;selT=null;editV=null;selMode=false;selSet.clear();SW={ids:[],i:0,o:null};drawMap();drawPanel()}
+    else if($("sq")&&$("sq").value.trim()){$("sq").value="";drawSearch()}
+    else if(candOn||dashOn||adminOn){closeMenus("")}
+    else{
+      userActed=false;
+      if(curH>0){
+        histBusy=true;clearTimeout(histTimer);
+        histTimer=setTimeout(()=>{histBusy=false;curH=0},400);
+        try{history.go(-curH)}catch(err){histBusy=false;curH=0}
+      }
+      showToast("もう一度「戻る」でアプリを終了します",2500);
+    }
+    if(curH===0&&uiDepth()===0)userActed=false;
+  }finally{inPop=false}
+});
+
 if("serviceWorker" in navigator){navigator.serviceWorker.register("./sw.js").catch(()=>{})}
 drawTabs();initDb();
 </script></body></html>
