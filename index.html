@@ -81,7 +81,7 @@ details>summary{cursor:pointer;font-weight:600}
 </style></head><body>
 <div class="hdr"><h1>🏢 訪問履歴マップ</h1><button id="candBtn">🚶 今日の候補</button><button id="dashBtn">📊 集計</button><button id="adminBtn">🛠 管理</button><button id="authBtn" title="名前・合言葉の変更">🔑</button></div>
 <div id="st" class="hint" style="position:sticky;top:0;z-index:5;background:var(--bg);padding:4px 0;font-size:14px;min-height:21px;margin:0 0 6px">確認中…</div>
-<div id="ld"><div class="spin" aria-hidden="true"></div><div>データを読み込み中…</div></div>
+<div id="ld"><div class="spin" aria-hidden="true"></div><div id="ldmsg">データを読み込み中…</div><div id="ldact" style="display:none;gap:8px;margin-top:8px"><button onclick="location.reload()">再読み込み</button><button onclick="try{localStorage.removeItem('visitlog_pwa_auth')}catch(e){}location.reload()">ログインし直す</button></div></div>
 <div id="loginModal">
   <div class="lbox">
     <h2>🏢 訪問履歴マップ ログイン</h2>
@@ -114,7 +114,7 @@ details>summary{cursor:pointer;font-weight:600}
 <details class="card adm" id="exd"><summary>💾 データの書き出し・取り込み</summary><p class="hint">下の文字列をすべてコピーして、移行先の「データの取り込み」に貼り付けます。</p><button class="pri adm" id="expBtn2" style="margin:4px 0">💾 JSONファイルを書き出す</button><textarea id="exp" rows="4" readonly style="width:100%"></textarea><div class="adm"><p class="hint">取り込み（管理者のみ）：書き出した文字列を貼り付けて、「取り込む」を押します。今のデータは、置き換わります。</p><textarea id="imp" rows="3" style="width:100%"></textarea><button class="pri" id="impb" data-arml="もう一度タップで取り込む">取り込む</button></div><div class="adm"><hr><p class="hint">追加の取り込み（管理者のみ）：作成した .json ファイルを選びます。今のデータは消えず、足されます。同じエリアに同じ名前のアパートがある場合は、足しません。</p><input id="addf" type="file" accept=".json,application/json"><p id="addinfo" class="hint"></p><button class="pri" id="addb" data-arml="もう一度タップで追加する" disabled style="opacity:.45">追加する</button></div></details>
 <script>window.__errs=[];
 window.addEventListener("error",function(e){window.__err=1;window.__errs.push((e.message||"不明")+" ["+(e.filename?String(e.filename).slice(-30):"")+" "+e.lineno+":"+e.colno+"]");var m="⚠ 画面のエラー: "+(e.message||"不明")+"（行"+e.lineno+"・列"+e.colno+"）";var l=document.getElementById("ld");if(l)l.textContent=m;var t=document.getElementById("st");if(t){t.textContent=m;t.style.color="#dc2626"}});
-window.addEventListener("unhandledrejection",function(e){var t=document.getElementById("st");if(t){t.textContent="⚠ エラー: "+((e.reason&&e.reason.message)||e.reason);t.style.color="#dc2626"}});
+window.addEventListener("unhandledrejection",function(e){var m="⚠ エラー: "+((e.reason&&e.reason.message)||e.reason);var l=document.getElementById("ld");if(l&&l.style.display!=="none")l.textContent=m;var t=document.getElementById("st");if(t){t.textContent=m;t.style.color="#dc2626"}});
 function __diag(){if(window.__dg||!window.__err)return;window.__dg=1;try{
 var st=document.getElementById("st"),ss=document.scripts,msg=["エラー一覧："+window.__errs.length+"件"];
 for(var q=0;q<window.__errs.length&&q<6;q++)msg.push((q+1)+") "+window.__errs[q]);
@@ -283,7 +283,10 @@ const COL=["#15803d","#fb923c","#facc15","#a3e635","#38bdf8","#9ca3af","#f472b6"
 const LBL=["会えた","不在1回目","不在2回目","不在3回目","不在4回目以上","空き家","ポスティング","訪問拒否","訪問不要"];
 let S={areas:[{id:"a1",name:"エリア1",bg:""}],pins:[],lms:[]},selP=null,selR=null,selL=null,addMode=false,selA="a1",showSet=false,adminOn=false,candOn=false,CP=null;
 let histReady=false,inPop=false,curH=0,histBusy=false,histTimer=null,histQueued=false,userActed=false,toastTimer=null;
+const VIEW_KEY="visitlog_pwa_view";let viewRestored=false,settingView=false,lastViewStr="";
 function syncHist(){if(!histReady||inPop||histQueued)return;histQueued=true;Promise.resolve().then(syncHistNow)}
+function saveView(){if(!viewRestored||settingView)return;try{const v={area:selA,pin:selP||null,lm:selL||null,room:(selP&&selR)?selR:null,map:null};if(FOCUS&&typeof FOCUS.lat==="number"&&typeof FOCUS.lng==="number"){v.map={lat:+FOCUS.lat.toFixed(6),lng:+FOCUS.lng.toFixed(6),z:FOCUS.z}}else if(LM){const c=LM.getCenter();v.map={lat:+c.lat.toFixed(6),lng:+c.lng.toFixed(6),z:LM.getZoom()}}const s=JSON.stringify(v);if(s!==lastViewStr){lastViewStr=s;localStorage.setItem(VIEW_KEY,s)}}catch(e){}}
+function restoreView(){if(viewRestored)return;let v=null;try{const raw=localStorage.getItem(VIEW_KEY);if(raw)v=JSON.parse(raw)}catch(e){}let changed=false,note="";if(v&&typeof v==="object"){const vm=(v.map&&typeof v.map==="object"&&typeof v.map.lat==="number"&&typeof v.map.lng==="number"&&isFinite(v.map.lat)&&isFinite(v.map.lng)&&Math.abs(v.map.lat)<=90&&Math.abs(v.map.lng)<=180&&typeof v.map.z==="number"&&isFinite(v.map.z)&&v.map.z>=1&&v.map.z<=21)?v.map:null;const p=(typeof v.pin==="string"&&v.pin)?S.pins.find(x=>x.id===v.pin):null;const l=(!p&&typeof v.lm==="string"&&v.lm)?S.lms.find(x=>x.id===v.lm):null;if(p){selA=S.areas.some(a=>a.id===p.area)?p.area:S.areas[0].id;selP=p.id;selL=null;selR=(typeof v.room==="string"&&v.room&&(p.rooms||[]).some(r=>r.no===v.room))?v.room:null;if(vm)FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};else if(p.lat!=null&&p.lng!=null)FOCUS={lat:p.lat,lng:p.lng,z:17};note="前回の「"+p.name+"」"+(selR?"（"+selR+"号室）":"")+"から再開しました";changed=true}else if(l){selA=S.areas.some(a=>a.id===l.area)?l.area:S.areas[0].id;selL=l.id;selP=selR=null;if(vm)FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};else if(l.lat!=null&&l.lng!=null)FOCUS={lat:l.lat,lng:l.lng,z:17};note="前回の目印「"+l.name+"」から再開しました";changed=true}else{if(typeof v.area==="string"&&S.areas.some(a=>a.id===v.area)){selA=v.area;changed=true}if(vm){FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};changed=true}if(typeof v.pin==="string"&&v.pin)note="前回開いていたアパートが見つからないため、一覧画面を表示します"}}if(changed){drawTabs();drawAset();drawMap();drawPanel()}viewRestored=true;saveView();if(note)showToast(note,2500)}
 function fix(o){o.pins=o.pins||[];o.areas=Array.isArray(o.areas)?o.areas:[];o.lms=Array.isArray(o.lms)?o.lms:[];
 if(!o.areas.length)o.areas.push({id:"a1",name:"エリア1",bg:o.bg||""});
 delete o.bg;const ids=new Set(o.areas.map(a=>a.id));
@@ -294,7 +297,8 @@ let LS=null;try{const t=localStorage.getItem("visitlog");if(t)LS=JSON.parse(t)}c
 if(LS){S=fix(LS);selA=S.areas[0].id}
 let DB=null,COLA=null,COLP=null,COLR=null,OLD=null,PRIV=null,cache={},abandoned=false,RO=false,pendApply=false,editV=null,selT=null,RA={},RP={},RR={},RL={};
 const norm=o=>JSON.stringify(o,(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.keys(v).sort().reduce((a,x)=>(a[x]=v[x],a),{}):v);
-const ldOff=()=>{const l=document.getElementById("ld");if(l)l.remove()};
+const ldSlowT=setTimeout(()=>{const l=document.getElementById("ld");if(l&&l.style.display!=="none"){const m=document.getElementById("ldmsg"),a=document.getElementById("ldact");if(m)m.textContent="接続に時間がかかっています";if(a)a.style.display="flex"}},10000);
+const ldOff=()=>{clearTimeout(ldSlowT);const l=document.getElementById("ld");if(l)l.remove()};
 const setSt=(t,bad)=>{const s=$("st");if(s){s.textContent=t;s.style.color=bad?"#dc2626":""}};
 const fail=e=>setSt("⚠ 保存に失敗: "+((e&&e.code)||"")+" "+((e&&e.message)||e),true);
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -339,7 +343,7 @@ const got={};
 const sub=(col,key,set)=>col.onSnapshot(snap=>{if(abandoned)return;const m={};
 snap.docs.forEach(d=>{const x=d.data()||{};if(x[key])m[d.id]=clone(x[key])});
 set(m);got[key]=true;
-if(got.area&&got.pin&&got.rec&&got.lm){if(!DB){DB=db;ldOff();{const w=claude.info();setSt(RO?(w.role==="viewer"?"☁ 接続済み（閲覧のみ："+w.email+"）":"☁ 接続済み（一般："+w.email+"）"):"☁ 接続済み（管理者："+w.email+"）")};recompute();
+if(got.area&&got.pin&&got.rec&&got.lm){if(!DB){DB=db;ldOff();{const w=claude.info();setSt(RO?(w.role==="viewer"?"☁ 接続済み（閲覧のみ："+w.email+"）":"☁ 接続済み（一般："+w.email+"）"):"☁ 接続済み（管理者："+w.email+"）")};recompute();restoreView();
 if(!RO&&!Object.keys(RP).length&&!Object.keys(RA).length){if(LS&&LS.pins&&LS.pins.length)offerMigrate();else checkOld()}}else recompute()}
 },e=>{ldOff();setSt("⚠ 読み込みエラー: "+((e&&e.code)||"")+" "+((e&&e.message)||e),true)});
 sub(COLA,"area",m=>{RA=m});sub(COLP,"pin",m=>{RP=m});sub(COLP,"lm",m=>{RL=m});sub(COLR,"rec",m=>{RR=m});
@@ -412,9 +416,9 @@ LM=L.map($("lmap"),{zoomControl:true,maxZoom:21});
 const att='<a href="https:\/\/maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>';
 LTs.std=L.tileLayer("https:\/\/tile.openstreetmap.org/{z}/{x}/{y}.png",{maxNativeZoom:19,maxZoom:21,attribution:'© <a href="https:\/\/www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors'});
 LTs.ph=L.tileLayer("https:\/\/cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg",{maxNativeZoom:18,maxZoom:21,attribution:att});
-LBase="std";LTs.std.addTo(LM);LM.on("click",mapClick);LAid=null}
-const ak=A.id+"|"+A.lat+"|"+A.lng+"|"+A.z;if(LAid!==ak){LAid=ak;LM.setView([A.lat||34.5946,A.lng||133.7721],A.z||15)}
-if(FOCUS){LM.setView([FOCUS.lat,FOCUS.lng],FOCUS.z);FOCUS=null}
+LBase="std";LTs.std.addTo(LM);LM.on("click",mapClick);LM.on("moveend zoomend",saveView);LAid=null}
+settingView=true;try{const ak=A.id+"|"+A.lat+"|"+A.lng+"|"+A.z;if(LAid!==ak){LAid=ak;LM.setView([A.lat||34.5946,A.lng||133.7721],A.z||15)}
+if(FOCUS){LM.setView([FOCUS.lat,FOCUS.lng],FOCUS.z);FOCUS=null}}finally{settingView=false}
 setTimeout(()=>LM.invalidateSize(),0);drawLP()}
 function drawLP(){if(!LM)return;LPs.forEach(m=>LM.removeLayer(m));LPs=[];const cu=cutoff();
 S.lms.filter(l=>l.area===selA&&l.lat!=null).forEach(l=>{
@@ -462,7 +466,7 @@ $("lloc").onclick=()=>{if(!LM)return;if(MEW!=null){meStop();return}if(!navigator
 setSt("現在地を取得中…");$("lloc").textContent="取得中…（タップで中止）";let first=true;
 MEW=navigator.geolocation.watchPosition(p=>{MEP={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy||0};meDraw();$("lloc").textContent="現在地を消す";$("lloc").classList.add("on");if(first){first=false;meGo(17)}},
 e=>{setSt("⚠ 現在地を取得できません（"+e.message+"）",true);if(first){navigator.geolocation.clearWatch(MEW);MEW=null;$("lloc").textContent="📍 現在地"}},{enableHighAccuracy:true,maximumAge:5000,timeout:15000})};
-function drawMap(){syncHist();const A=curArea();selA=A.id;$("lmap").style.cursor=(addMode||moveMode)?"crosshair":"";showLM(A);
+function drawMap(){syncHist();const A=curArea();selA=A.id;$("lmap").style.cursor=(addMode||moveMode)?"crosshair":"";showLM(A);saveView();
 $("addBtn").classList.toggle("on",addMode===true);$("addBtn").textContent=addMode===true?"地図をタップして配置…":"📍 アパートを追加";
 $("lmBtn").classList.toggle("on",addMode==="lm");$("lmBtn").textContent=addMode==="lm"?"地図をタップして配置…":"🟣 目印を追加"}
 let moveMode=false;
@@ -502,7 +506,7 @@ $("lname").onchange=e=>{if(RO||!adminOn){e.target.value=l.name;return}l.name=e.t
 $("lmove").onclick=()=>{moveMode=!moveMode;addMode=false;setSt(moveMode?"地図をタップして、新しい位置を選んでください":"");drawMap();drawPanel()};
 $("ldel").onclick=e=>sure(e.currentTarget,()=>{S.lms=S.lms.filter(x=>x!==l);selL=null;save();drawMap();drawPanel()})}
 let SW={ids:[],i:0,o:null};
-function drawPanel(focusName){syncHist();const el=$("panel");const p=S.pins.find(x=>x.id===selP);
+function drawPanel(focusName){syncHist();saveView();const el=$("panel");const p=S.pins.find(x=>x.id===selP);
 if(!p){const lm=S.lms.find(x=>x.id===selL);if(lm){drawLmPanel(lm,focusName);return}el._pid=null;el.innerHTML="";return}
 if(el._pid!==p.id){selMode=false;selSet.clear()}
 const sw=p.lat!=null,first=!(SW.ids[SW.i]===p.id&&SW.i>0);
@@ -742,6 +746,8 @@ window.addEventListener("popstate",e=>{
   }finally{inPop=false}
 });
 
+window.addEventListener("pagehide",saveView);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)saveView()});
 if("serviceWorker" in navigator){navigator.serviceWorker.register("./sw.js").catch(()=>{})}
 drawTabs();initDb();
 </script></body></html>
