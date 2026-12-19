@@ -70,6 +70,11 @@ details>summary{cursor:pointer;font-weight:600}
 #ld{position:fixed;inset:0;z-index:9998;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-size:15px;color:var(--fg)}
 .spin{width:36px;height:36px;border:3.5px solid var(--bd);border-top-color:var(--pri);border-radius:50%;animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
+#stbar{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;align-items:center;gap:6px;padding:4px 0;margin:0 0 6px}
+#syncBtn{flex:0 0 auto;min-height:30px;padding:3px 9px;font-size:13px;white-space:nowrap}
+#syncBtn span{display:inline-block}
+#syncBtn.busy{opacity:.65;pointer-events:none}
+#syncBtn.busy span{animation:sp .8s linear infinite}
 #loginModal{position:fixed;inset:0;z-index:9999;background:var(--bg);display:none;align-items:center;justify-content:center;padding:16px}
 .lbox{width:100%;max-width:360px;background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:20px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
 .lbox h2{margin:0 0 8px;font-size:18px}
@@ -80,7 +85,7 @@ details>summary{cursor:pointer;font-weight:600}
 #toast.show{opacity:1}
 </style></head><body>
 <div class="hdr"><h1>🏢 訪問履歴マップ</h1><button id="candBtn">🚶 今日の候補</button><button id="dashBtn">📊 集計</button><button id="adminBtn">🛠 管理</button><button id="authBtn" title="名前・合言葉の変更">🔑</button></div>
-<div id="st" class="hint" style="position:sticky;top:0;z-index:5;background:var(--bg);padding:4px 0;font-size:14px;min-height:21px;margin:0 0 6px">確認中…</div>
+<div id="stbar"><div id="st" class="hint" style="flex:1;min-width:0;font-size:14px;min-height:21px">確認中…</div><button id="syncBtn" title="最新のデータに更新" aria-label="最新のデータに更新"><span>↻</span> 更新</button></div>
 <div id="ld"><div class="spin" aria-hidden="true"></div><div id="ldmsg">データを読み込み中…</div><div id="ldact" style="display:none;gap:8px;margin-top:8px"><button onclick="location.reload()">再読み込み</button><button onclick="try{localStorage.removeItem('visitlog_pwa_auth')}catch(e){}location.reload()">ログインし直す</button></div></div>
 <div id="loginModal">
   <div class="lbox">
@@ -182,7 +187,9 @@ const post=async payload=>{
 
 const snap=c=>({docs:Object.keys(docs[c]||{}).map(id=>({id:id,data:()=>JSON.parse(JSON.stringify(docs[c][id]))}))});
 const notify=c=>{if(nt[c])return;nt[c]=setTimeout(()=>{nt[c]=0;(subs[c]||[]).forEach(f=>f(snap(c)))},0)};
-const apply=r=>{role=r.role;email=r.email;if(!r.rows)return;const d={areas:{},pins:{},records:{}};r.rows.forEach(x=>{if(d[x.c]){try{d[x.c][x.id]=JSON.parse(x.j)}catch(e){}}});docs=d;ver=r.ver;COLS.forEach(notify)};
+let lastSyncAt=0,inFlight=false,pollTimer=null,lastPollApt=false;
+const pollMs=()=>((window.__isAptOpen&&window.__isAptOpen())?20000:60000);
+const apply=r=>{role=r.role;email=r.email;if(!r.rows){lastSyncAt=Date.now();return false}if(typeof r.ver==="number"&&ver>=0&&r.ver<ver){lastSyncAt=Date.now();return false}const d={areas:{},pins:{},records:{}};r.rows.forEach(x=>{if(d[x.c]){try{d[x.c][x.id]=JSON.parse(x.j)}catch(e){}}});docs=d;ver=r.ver;lastSyncAt=Date.now();COLS.forEach(notify);return true};
 const refresh=()=>post({action:"getAll",ver:ver}).then(apply);
 
 let loginOpen=false;
@@ -262,16 +269,20 @@ const boot=async()=>{
   }
 };
 
-const poll=()=>{if(ready&&!document.hidden&&!window.BULK&&!loginOpen&&auth.pass)refresh().catch(e=>{if(e&&e.authError)handleAuthFail()})};
-setInterval(poll,20000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)poll()});
+const schedulePoll=delay=>{clearTimeout(pollTimer);pollTimer=null;if(document.hidden)return;const ms=typeof delay==="number"?Math.max(0,delay):pollMs();pollTimer=setTimeout(()=>poll({}),ms)};
+const poll=async(opts)=>{const force=!!(opts&&opts.force);if(!ready||window.BULK||loginOpen||!auth.pass){if(!document.hidden)schedulePoll();return{ok:false,skipped:true}}if(!force&&document.hidden)return{ok:false,skipped:true};if(inFlight)return{ok:false,skipped:true};if(!force&&Date.now()-lastSyncAt<8000){schedulePoll(pollMs()-(Date.now()-lastSyncAt));return{ok:false,skipped:true}}inFlight=true;clearTimeout(pollTimer);pollTimer=null;try{const changed=await refresh();return{ok:true,changed:changed}}catch(e){if(e&&e.authError)handleAuthFail();return{ok:false,err:e}}finally{inFlight=false;if(!document.hidden)schedulePoll()}};
+const setPollMode=()=>{const open=!!(window.__isAptOpen&&window.__isAptOpen());if(open===lastPollApt)return;lastPollApt=open;if(!ready||document.hidden)return;const ms=open?20000:60000;const rem=ms-(Date.now()-lastSyncAt);if(open&&rem<=0)poll({});else schedulePoll(rem)};
+document.addEventListener("visibilitychange",()=>{if(document.hidden){clearTimeout(pollTimer);pollTimer=null}else{poll({})}});
 
 return{
   info:()=>({role:role,email:email}),
   switchUser:()=>{askLogin("",true).then(ok=>{if(ok)location.reload()})},
+  syncNow:()=>poll({force:true}),
+  setPollMode:setPollMode,
   use:async n=>{
     if(!ready)ready=boot();
     await ready;
+    if(!pollTimer&&!document.hidden)schedulePoll();
     if(n==="db")return{collection:col};
     if(n==="user")return{id:async()=>email,canEdit:async()=>role==="admin"};
     return null;
@@ -286,7 +297,7 @@ let histReady=false,inPop=false,curH=0,histBusy=false,histTimer=null,histQueued=
 const VIEW_KEY="visitlog_pwa_view";let viewRestored=false,settingView=false,lastViewStr="";
 function syncHist(){if(!histReady||inPop||histQueued)return;histQueued=true;Promise.resolve().then(syncHistNow)}
 function saveView(){if(!viewRestored||settingView)return;try{const v={area:selA,pin:selP||null,lm:selL||null,room:(selP&&selR)?selR:null,map:null};if(FOCUS&&typeof FOCUS.lat==="number"&&typeof FOCUS.lng==="number"){v.map={lat:+FOCUS.lat.toFixed(6),lng:+FOCUS.lng.toFixed(6),z:FOCUS.z}}else if(LM){const c=LM.getCenter();v.map={lat:+c.lat.toFixed(6),lng:+c.lng.toFixed(6),z:LM.getZoom()}}const s=JSON.stringify(v);if(s!==lastViewStr){lastViewStr=s;localStorage.setItem(VIEW_KEY,s)}}catch(e){}}
-function restoreView(){if(viewRestored)return;let v=null;try{const raw=localStorage.getItem(VIEW_KEY);if(raw)v=JSON.parse(raw)}catch(e){}let changed=false,note="";if(v&&typeof v==="object"){const vm=(v.map&&typeof v.map==="object"&&typeof v.map.lat==="number"&&typeof v.map.lng==="number"&&isFinite(v.map.lat)&&isFinite(v.map.lng)&&Math.abs(v.map.lat)<=90&&Math.abs(v.map.lng)<=180&&typeof v.map.z==="number"&&isFinite(v.map.z)&&v.map.z>=1&&v.map.z<=21)?v.map:null;const p=(typeof v.pin==="string"&&v.pin)?S.pins.find(x=>x.id===v.pin):null;const l=(!p&&typeof v.lm==="string"&&v.lm)?S.lms.find(x=>x.id===v.lm):null;if(p){selA=S.areas.some(a=>a.id===p.area)?p.area:S.areas[0].id;selP=p.id;selL=null;selR=(typeof v.room==="string"&&v.room&&(p.rooms||[]).some(r=>r.no===v.room))?v.room:null;if(vm)FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};else if(p.lat!=null&&p.lng!=null)FOCUS={lat:p.lat,lng:p.lng,z:17};note="前回の「"+p.name+"」"+(selR?"（"+selR+"号室）":"")+"から再開しました";changed=true}else if(l){selA=S.areas.some(a=>a.id===l.area)?l.area:S.areas[0].id;selL=l.id;selP=selR=null;if(vm)FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};else if(l.lat!=null&&l.lng!=null)FOCUS={lat:l.lat,lng:l.lng,z:17};note="前回の目印「"+l.name+"」から再開しました";changed=true}else{if(typeof v.area==="string"&&S.areas.some(a=>a.id===v.area)){selA=v.area;changed=true}if(vm){FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};changed=true}if(typeof v.pin==="string"&&v.pin)note="前回開いていたアパートが見つからないため、一覧画面を表示します"}}if(changed){drawTabs();drawAset();drawMap();drawPanel()}viewRestored=true;saveView();if(note)showToast(note,2500)}
+function restoreView(){if(viewRestored)return;let v=null;try{const raw=localStorage.getItem(VIEW_KEY);if(raw)v=JSON.parse(raw)}catch(e){}let changed=false,note="";if(v&&typeof v==="object"){const vm=(v.map&&typeof v.map==="object"&&typeof v.map.lat==="number"&&typeof v.map.lng==="number"&&isFinite(v.map.lat)&&isFinite(v.map.lng)&&Math.abs(v.map.lat)<=90&&Math.abs(v.map.lng)<=180&&typeof v.map.z==="number"&&isFinite(v.map.z)&&v.map.z>=1&&v.map.z<=21)?v.map:null;const p=(typeof v.pin==="string"&&v.pin)?S.pins.find(x=>x.id===v.pin):null;const l=(!p&&typeof v.lm==="string"&&v.lm)?S.lms.find(x=>x.id===v.lm):null;if(p){selA=S.areas.some(a=>a.id===p.area)?p.area:S.areas[0].id;selP=p.id;selL=null;selR=(typeof v.room==="string"&&v.room&&(p.rooms||[]).some(r=>r.no===v.room))?v.room:null;if(vm)FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};else if(p.lat!=null&&p.lng!=null)FOCUS={lat:p.lat,lng:p.lng,z:17};note="前回の「"+p.name+"」"+(selR?"（"+selR+"号室）":"")+"から再開しました";changed=true}else if(l){selA=S.areas.some(a=>a.id===l.area)?l.area:S.areas[0].id;selL=l.id;selP=selR=null;if(vm)FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};else if(l.lat!=null&&l.lng!=null)FOCUS={lat:l.lat,lng:l.lng,z:17};note="前回の目印「"+l.name+"」から再開しました";changed=true}else{if(typeof v.area==="string"&&S.areas.some(a=>a.id===v.area)){selA=v.area;changed=true}if(vm){FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};changed=true}if(typeof v.pin==="string"&&v.pin)note="前回開いていたアパートが見つからないため、一覧画面を表示します"}}if(changed){drawTabs();drawAset();drawMap();drawPanel()}viewRestored=true;saveView();if(window.__syncPollMode)window.__syncPollMode();if(note)showToast(note,2500)}
 function fix(o){o.pins=o.pins||[];o.areas=Array.isArray(o.areas)?o.areas:[];o.lms=Array.isArray(o.lms)?o.lms:[];
 if(!o.areas.length)o.areas.push({id:"a1",name:"エリア1",bg:o.bg||""});
 delete o.bg;const ids=new Set(o.areas.map(a=>a.id));
@@ -296,6 +307,8 @@ const curArea=()=>S.areas.find(a=>a.id===selA)||S.areas[0];
 let LS=null;try{const t=localStorage.getItem("visitlog");if(t)LS=JSON.parse(t)}catch(e){}
 if(LS){S=fix(LS);selA=S.areas[0].id}
 let DB=null,COLA=null,COLP=null,COLR=null,OLD=null,PRIV=null,cache={},abandoned=false,RO=false,pendApply=false,editV=null,selT=null,RA={},RP={},RR={},RL={};
+const selfRecMap=new Map();
+const markSelf=(k,v)=>{selfRecMap.set(k,v);setTimeout(()=>{if(selfRecMap.get(k)===v)selfRecMap.delete(k)},60000)};
 const norm=o=>JSON.stringify(o,(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.keys(v).sort().reduce((a,x)=>(a[x]=v[x],a),{}):v);
 const ldSlowT=setTimeout(()=>{const l=document.getElementById("ld");if(l&&l.style.display!=="none"){const m=document.getElementById("ldmsg"),a=document.getElementById("ldact");if(m)m.textContent="接続に時間がかかっています";if(a)a.style.display="flex"}},10000);
 const ldOff=()=>{clearTimeout(ldSlowT);const l=document.getElementById("ld");if(l)l.remove()};
@@ -313,8 +326,8 @@ const put=(col,k,v)=>{setSt("☁ 保存中…");const tm=setTimeout(()=>setSt("�
 const save=()=>{if(dashOn)drawDash();if(candOn)drawCand();
 if(!DB){try{localStorage.setItem("visitlog",JSON.stringify(S))}catch(e){alert("保存できませんでした（容量超過の可能性）")}return}
 const want=docsOf(),colOf={A:COLA,P:COLP,R:COLR};
-Object.keys(want).forEach(k=>{const w=want[k];if(RO&&w.c!=="R")return;if(cache[k]!==w.j){cache[k]=w.j;put(colOf[w.c],k,w.v)}});
-Object.keys(cache).forEach(k=>{const c={a:"A",p:"P",r:"R"}[k[0]];if(want[k])return;if(RO&&c!=="R")return;delete cache[k];colOf[c].doc(k).delete().catch(fail)})};
+Object.keys(want).forEach(k=>{const w=want[k];if(RO&&w.c!=="R")return;if(cache[k]!==w.j){cache[k]=w.j;if(w.c==="R")markSelf(k,w.j);put(colOf[w.c],k,w.v)}});
+Object.keys(cache).forEach(k=>{const c={a:"A",p:"P",r:"R"}[k[0]];if(want[k])return;if(RO&&c!=="R")return;delete cache[k];if(c==="R")markSelf(k,"__DEL__");colOf[c].doc(k).delete().catch(fail)})};
 function recompute(){
 const a=document.activeElement;
 if(a&&(a.tagName==="INPUT"||a.tagName==="TEXTAREA")&&(a.closest("#panel")||a.closest("#aset"))){pendApply=true;return}
@@ -324,7 +337,7 @@ Object.values(vis).forEach(l=>l.sort((x,y)=>x.id<y.id?-1:1));
 const pins=Object.values(RP).map(p=>({id:p.id,name:p.name,x:p.x,y:p.y,lat:p.lat,lng:p.lng,area:p.area,fm:p.fm,mo:p.mo,rooms:(p.rooms||[]).map(r=>({no:r.no,f:r.f,visits:vis[p.id+"|"+r.no]||[]}))}));
 const next=fix({areas:clone(Object.values(RA)),pins:pins,lms:Object.values(RL).map(lmOf)});
 cache=cc;
-if(norm(next)!==norm(S)){S=next;if(!S.areas.some(x=>x.id===selA))selA=S.areas[0].id;if(!S.pins.some(x=>x.id===selP)){selP=selR=null}if(!S.lms.some(x=>x.id===selL))selL=null;drawTabs();drawAset();drawMap();drawPanel();if(dashOn)drawDash();if(candOn)drawCand()}}
+if(norm(next)!==norm(S)){const prevPin=selP;let prevMap=null;if(DB&&viewRestored&&prevPin){const op=S.pins.find(x=>x.id===prevPin);if(op){prevMap={};(op.rooms||[]).forEach(r=>{const m={};(r.visits||[]).forEach(v=>{m["rec_"+v.id]=norm({id:v.id,p:op.id,r:r.no,d:v.d,t:T(v),m:v.m||""})});prevMap[r.no]=m})}}S=next;if(!S.areas.some(x=>x.id===selA))selA=S.areas[0].id;if(!S.pins.some(x=>x.id===selP)){selP=selR=null}if(!S.lms.some(x=>x.id===selL))selL=null;let chgRooms=[];if(prevMap&&selP===prevPin){const np=S.pins.find(x=>x.id===selP);if(np){(np.rooms||[]).forEach(r=>{const pr=prevMap[r.no]||{};const cr={};let diff=false;(r.visits||[]).forEach(v=>{const k="rec_"+v.id,j=norm({id:v.id,p:np.id,r:r.no,d:v.d,t:T(v),m:v.m||""});cr[k]=j;if(pr[k]!==j&&selfRecMap.get(k)!==j)diff=true});if(!diff){Object.keys(pr).forEach(k=>{if(!(k in cr)&&selfRecMap.get(k)!=="__DEL__")diff=true})}if(diff)chgRooms.push(r.no)})}}drawTabs();drawAset();drawMap();drawPanel(false,true);if(dashOn)drawDash();if(candOn)drawCand();if(chgRooms.length)showToast("🔄 他の人の更新を反映（"+chgRooms.slice(0,3).join("・")+"号室"+(chgRooms.length>3?" ほか":"")+"）",3000)}}
 function offerMigrate(){const d=document.createElement("div");d.className="card";d.innerHTML='この端末に保存済みのデータがあります。 <button class="pri" id="migb">クラウドへ移行する</button>';$("lwrap").before(d);
 $("migb").onclick=()=>{S=fix(LS);selA=S.areas[0].id;save();try{localStorage.removeItem("visitlog")}catch(e){}LS=null;d.remove();drawTabs();drawMap();drawPanel()}}
 async function checkOld(){try{for(const col of [OLD,PRIV]){const s=await col.get();const ps=[],as=[];let bg="";
@@ -499,15 +512,15 @@ const cols=Object.keys(g).map(Number).sort((a,b)=>(b||-1)-(a||-1));
 const w=Math.max(58,Math.max(...p.rooms.map(r=>String(r.no).length))*13+24);return '<div class="floors">'+cols.map(f=>`<div class="floor"><h4 class="${selMode?"sl":""}" data-nos="${esc(JSON.stringify(g[f].map(r=>r.no)))}">${f?f+"階":"他"}</h4>${g[f].map(r=>{const s=stat(r);return `<button class="room ${r.no===selR&&!selMode?"on":""} ${selMode&&selSet.has(r.no)?"pk":""}" data-no="${esc(r.no)}" style="min-width:${w}px;background:${colorOf(s)};color:${s<0?"var(--fg)":(s===7||s===0||s===8)?"#fff":"#1c1f26"}">${esc(r.no)}</button>`}).join("")}</div>`).join("")+'</div>'}
 function sure(b,fn){if(b.dataset.arm){fn();return}b._t=b.textContent;b.dataset.arm=1;b.textContent=b.dataset.arml||"もう一度タップで削除";b.style.background="#dc2626";b.style.color="#fff";
 setTimeout(()=>{if(b.isConnected){delete b.dataset.arm;b.textContent=b._t;b.style.background="";b.style.color=""}},3000)}
-function drawLmPanel(l,focusName){const el=$("panel");el._pid=null;
+function drawLmPanel(l,focusName){const el=$("panel");el._pid=null;el._rid=null;
 el.innerHTML=`<div class="card"><div class="row"><span class="dot" style="background:#9333ea"></span><input id="lname" ${(RO||!adminOn)?"readonly":""} value="${esc(l.name)}" style="flex:1 1 60%;min-width:0;font-weight:700"><button id="lmove" class="adm ${moveMode?"on":""}">${moveMode?"地図をタップ…":"📍 移動"}</button><button id="ldel" class="x adm">🗑 目印を削除</button></div><p class="hint" style="margin:0">目印は、場所の目安用の点です。部屋・履歴はありません。</p></div>`;
 if(focusName){const n=$("lname");n.focus();n.select()}
 $("lname").onchange=e=>{if(RO||!adminOn){e.target.value=l.name;return}l.name=e.target.value.trim()||"名称未設定";save();drawMap()};
 $("lmove").onclick=()=>{moveMode=!moveMode;addMode=false;setSt(moveMode?"地図をタップして、新しい位置を選んでください":"");drawMap();drawPanel()};
 $("ldel").onclick=e=>sure(e.currentTarget,()=>{S.lms=S.lms.filter(x=>x!==l);selL=null;save();drawMap();drawPanel()})}
 let SW={ids:[],i:0,o:null};
-function drawPanel(focusName){syncHist();saveView();const el=$("panel");const p=S.pins.find(x=>x.id===selP);
-if(!p){const lm=S.lms.find(x=>x.id===selL);if(lm){drawLmPanel(lm,focusName);return}el._pid=null;el.innerHTML="";return}
+function drawPanel(focusName,keepInput){syncHist();saveView();if(window.__syncPollMode)window.__syncPollMode();const el=$("panel");const p=S.pins.find(x=>x.id===selP);
+if(!p){const lm=S.lms.find(x=>x.id===selL);if(lm){drawLmPanel(lm,focusName);return}el._pid=null;el._rid=null;el.innerHTML="";return}
 if(el._pid!==p.id){selMode=false;selSet.clear()}
 const sw=p.lat!=null,first=!(SW.ids[SW.i]===p.id&&SW.i>0);
 let h=`<div class="card">${sw?`<div class="swnav"><button data-nav="-1" ${first?"disabled":""}>◀ 前へ</button><span>左右にフリック<br>でも切り替え</span><button data-nav="1">次へ ▶</button></div>`:""}<div class="row"><input id="pname" ${(RO||!adminOn)?"readonly":""} value="${esc(p.name)}" style="flex:1 1 100%;min-width:0;font-weight:700">${p.lat!=null?`<a class="gm" href="${routeUrl(p)}" target="_blank" rel="noopener">🧭 ルート案内</a>`:""}</div>
@@ -517,7 +530,9 @@ if(r){const vs=[...r.visits].sort((a,b)=>a.d<b.d?1:-1);
 h+=`<div class="card"><div class="row"><b style="font-size:17px">${esc(r.no)}号室の履歴</b></div>
 <div class="row vw-hide"><input id="vd" type="date" value="${today()}"><input id="vm" placeholder="メモ（任意）" style="flex:1;min-width:140px"></div><div class="row vw-hide"><button class="vt" data-t="met">会えた</button><button class="vt" data-t="abs">会えなかった</button><button class="vt" data-t="post">ポスティング</button><button class="vt" data-t="vac">空き家</button><button class="vt" data-t="ref">訪問拒否</button><button class="vt" data-t="nv">訪問不要</button></div><div id="vwarn" class="vw-hide" style="display:none;margin:6px 0;padding:8px 10px;border:1px solid #dc2626;border-radius:8px;background:rgba(220,38,38,.12);color:var(--fg);font-size:13px;line-height:1.5"></div><div class="row vw-hide"><button id="vrec" class="pri" disabled style="opacity:.45">記録する</button></div>
 ${vs.map(v=>`<div class="hist"><span style="flex:1;min-width:0">${v.d} ${LB[T(v)]}${editV===v.id?`<br><input id="vme" value="${esc(v.m||"")}" placeholder="メモ" style="width:100%;margin-top:4px"> <button id="vms">保存</button>`:(v.m?`<br><small class="hint">${esc(v.m)}</small>`:"")}</span><span class="vw-hide" style="white-space:nowrap;margin-left:6px"><button data-memo="${v.id}">✎</button> <button class="x" data-del="${v.id}">🗑 削除</button></span></div>`).join("")||'<p class="hint">まだ履歴がありません</p>'}</div>`}
-const _fl=el.querySelector(".floors");const _sl=(_fl&&el._pid===p.id)?_fl.scrollLeft:0;el._pid=p.id;el.innerHTML=h;
+const _sameR=(keepInput&&el._pid===p.id&&el._rid===selR);const _kvd=(_sameR&&$("vd"))?$("vd").value:null;const _kvm=(_sameR&&$("vm"))?$("vm").value:null;const _kvme=(_sameR&&$("vme"))?$("vme").value:null;
+const _fl=el.querySelector(".floors");const _sl=(_fl&&el._pid===p.id)?_fl.scrollLeft:0;el._pid=p.id;el._rid=selR;el.innerHTML=h;
+if(_kvd!=null&&$("vd"))$("vd").value=_kvd;if(_kvm!=null&&$("vm"))$("vm").value=_kvm;if(_kvme!=null&&$("vme"))$("vme").value=_kvme;
 const _f2=el.querySelector(".floors");if(_f2&&_sl)_f2.scrollLeft=_sl;if(_f2&&_f2.scrollWidth>_f2.clientWidth+2)_f2.insertAdjacentHTML("afterend",'<div class="hint fh">◀ 横にスクロールできます ▶</div>');
 if(focusName){const n=$("pname");n.focus();n.select()}
 $("pmove").onclick=()=>{moveMode=!moveMode;addMode=false;setSt(moveMode?"地図をタップして、新しい位置を選んでください":"");drawMap();drawPanel()};
@@ -685,6 +700,10 @@ CP=null;drawCand();
 navigator.geolocation.getCurrentPosition(q=>{CP={lat:q.coords.latitude,lng:q.coords.longitude,src:"現在地"};drawCand()},fb,{enableHighAccuracy:true,maximumAge:10000,timeout:15000})}
 $("candBtn").onclick=()=>{candOn=!candOn;if(candOn)closeMenus("cand");$("candBtn").classList.toggle("on",candOn);if(candOn)getCand();else drawCand()};
 $("authBtn").onclick=()=>{claude.switchUser()};
+window.__isAptOpen=()=>!!selP;
+window.__syncPollMode=()=>claude.setPollMode();
+const hmNow=()=>{const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")};
+$("syncBtn").onclick=async()=>{const b=$("syncBtn");if(!DB){showToast("接続準備中です",1800);return}if(b.classList.contains("busy"))return;b.classList.add("busy");setSt("☁ 最新のデータを確認中…");const res=await claude.syncNow();b.classList.remove("busy");if(res&&res.ok){const msg=res.changed?"☁ 最新に更新しました（"+hmNow()+"）":"☁ 最新です（"+hmNow()+"）";setSt(msg);showToast(res.changed?"最新に更新しました":"最新の状態です",1800)}else if(res&&res.err){setSt("⚠ 更新に失敗: "+((res.err&&res.err.message)||res.err),true)}else if(res&&res.skipped){setSt("☁ 同期中です…")}};
 
 const showToast=(msg,ms)=>{const t=$("toast");if(!t)return;t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),ms||2500)};
 const isLoginCancelable=()=>{const m=$("loginModal"),c=$("lgCancel");return !!(m&&m.style.display==="flex"&&c&&c.style.display!=="none")};
