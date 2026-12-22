@@ -36,8 +36,10 @@ button{cursor:pointer}button.pri{background:var(--pri);color:#fff;border-color:v
 .pin.sel b{background:var(--fg);color:var(--card);border-color:var(--fg)}
 #lmap:not(.show-names) .pin:not(.sel) b{display:none}
 .lamp{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0;background:var(--bd);transition:background .15s,box-shadow .15s}
-#lnameBtn.lit{background:#2563eb;color:#fff;border-color:#2563eb;font-weight:600}
-#lnameBtn.lit .lamp{background:#fde047;box-shadow:0 0 6px #fde047,0 0 2px #fff}
+#lnameBtn.lit,#lloc.lit{background:#2563eb;color:#fff;border-color:#2563eb;font-weight:600}
+#lnameBtn.lit .lamp,#lloc.lit .lamp{background:#fde047;box-shadow:0 0 6px #fde047,0 0 2px #fff}
+#lloc.blink{border-color:var(--pri)}
+#lloc.blink .lamp{background:#facc15;box-shadow:0 0 6px #facc15;animation:blk .7s ease-in-out infinite}
 .lm{position:absolute;transform:translate(-50%,-8px) scale(var(--ps,1));transform-origin:50% 8px;text-align:center;cursor:pointer;font-size:11px}
 .lm i{display:block;width:16px;height:16px;margin:0 auto;border-radius:50%;background:#9333ea;border:2px solid #fff;box-shadow:0 1px 4px #0006}
 .lm b{display:inline-block;margin-top:2px;background:var(--card);color:var(--fg);border:1px solid #9333ea;border-radius:6px;padding:0 5px;white-space:nowrap;font-weight:600}
@@ -141,7 +143,7 @@ details>summary{cursor:pointer;font-weight:600}
 <div id="sres"></div>
 <div id="panel"></div>
 <div class="adm admbox" id="addbox"><div class="hint"><b>🛠 アパート・目印の追加</b></div><div class="bar" style="margin:4px 0"><button id="addBtn">📍 アパートを追加</button><button id="lmBtn">🟣 目印を追加</button></div><div class="row"><input id="llin" placeholder="緯度, 経度（例: 34.123456, 133.987654）" autocomplete="off" style="flex:1;min-width:0"><button id="lladd">数字でアパートを追加</button></div></div>
-<div id="lwrap"><div class="bar" style="margin-top:6px"><button id="lbase">🛰 航空写真</button><button id="lloc">📍 現在地</button><button id="lnameBtn" type="button" aria-pressed="false"><span class="lamp" aria-hidden="true"></span>アパート名</button></div><p id="llocNote" class="hint" style="display:none;margin:0 0 6px;font-size:12px">※現在地は、この端末の画面だけに表示され、他の人には共有されません。表示し続けると電池が減りやすいので、使い終わったら「現在地を消す」を押してください。</p><div id="lmap"></div></div>
+<div id="lwrap"><div class="bar" style="margin-top:6px"><button id="lbase">🛰 航空写真</button><button id="lloc" type="button" aria-pressed="false"><span class="lamp" aria-hidden="true"></span>現在地</button><button id="lnameBtn" type="button" aria-pressed="false"><span class="lamp" aria-hidden="true"></span>アパート名</button></div><p id="llocNote" class="hint" style="display:none;margin:0 0 6px;font-size:12px">※現在地は、この端末の画面だけに表示され、他の人には共有されません。表示し続けると電池が減りやすいので、使い終わったら「現在地」を押してオフにしてください。</p><div id="lmap"></div></div>
 <div class="card" id="info"><div class="legend" id="legend"></div>
 <p class="hint">※「会えた」「ポスティング」の部屋は、訪問から6か月たつと、色が消えて白に戻ります。他の結果（不在・空き家・訪問拒否・訪問不要）は、色が残ります。履歴は、どれも残ります。</p>
 <p class="hint">※データは共有スプレッドシートに保存され、合言葉を知るメンバーと共通です（読み込めない環境ではこの端末に保存）。</p></div>
@@ -521,19 +523,29 @@ function applyShowNames(){const m=$("lmap"),b=$("lnameBtn");if(m)m.classList.tog
 $("lnameBtn").onclick=()=>{showNames=!showNames;try{localStorage.setItem(NAMES_KEY,showNames?"1":"0")}catch(e){}applyShowNames()};
 applyShowNames();
 const setLocNote=on=>{const n=$("llocNote");if(n)n.style.display=on?"":"none"};
+const setLocState=st=>{
+  const b=$("lloc");
+  if(b){
+    b.classList.toggle("blink",st==="wait");
+    b.classList.toggle("lit",st==="on");
+    b.classList.remove("on");
+    b.setAttribute("aria-pressed",st==="off"?"false":"true");
+  }
+  setLocNote(st==="on");
+};
 let ME=null,MEC=null,MEW=null,MEP=null;
 function meDraw(){if(!LM||!MEP)return;const ll=[MEP.lat,MEP.lng];
 if(!ME){ME=L.marker(ll,{icon:L.divIcon({className:"lpin",html:'<div class="me"><i></i></div>',iconSize:[0,0],iconAnchor:[0,0]}),interactive:false,keyboard:false,zIndexOffset:1000}).addTo(LM);MEC=L.circle(ll,{radius:MEP.acc,color:"#1e3a8a",weight:1,fillColor:"#1e3a8a",fillOpacity:.08,interactive:false}).addTo(LM)}else{ME.setLatLng(ll);MEC.setLatLng(ll);MEC.setRadius(MEP.acc)}}
-function meStop(){if(MEW!=null&&navigator.geolocation)navigator.geolocation.clearWatch(MEW);MEW=null;if(ME&&LM){LM.removeLayer(ME);LM.removeLayer(MEC)}ME=MEC=MEP=null;$("lloc").textContent="📍 現在地";$("lloc").classList.remove("on");setLocNote(false);setSt("現在地の表示を止めました")}
+function meStop(){if(MEW!=null&&navigator.geolocation)navigator.geolocation.clearWatch(MEW);MEW=null;if(ME&&LM){LM.removeLayer(ME);LM.removeLayer(MEC)}ME=MEC=MEP=null;setLocState("off");setSt("現在地の表示を止めました")}
 function meGo(z){if(!LM||!MEP)return;const R=6371e3,r=x=>x*Math.PI/180;let b=null,bd=1e18;
 S.pins.forEach(p=>{if(p.lat==null||p.lng==null)return;const u=r(p.lat-MEP.lat),v=r(p.lng-MEP.lng),h=Math.sin(u/2)**2+Math.cos(r(MEP.lat))*Math.cos(r(p.lat))*Math.sin(v/2)**2,d=2*R*Math.asin(Math.sqrt(h));if(d<bd){bd=d;b=p}});
 if(b&&b.area&&b.area!==selA&&S.areas.some(a=>a.id===b.area)){const A=S.areas.find(a=>a.id===b.area);selA=A.id;selP=selR=null;selL=null;addMode=false;moveMode=false;FOCUS={lat:MEP.lat,lng:MEP.lng,z:z};drawTabs();drawAset();drawMap();drawPanel();
 setSt("📍 現在地に一番近いアパート（"+b.name+"・約"+(bd<1e3?Math.round(bd)+"m":(bd/1e3).toFixed(1)+"km")+"）があるエリア「"+A.name+"」に切り替えました");return}
 LM.setView([MEP.lat,MEP.lng],z);if(b)setSt("📍 現在地を表示しました（一番近いアパート："+b.name+"・約"+(bd<1e3?Math.round(bd)+"m":(bd/1e3).toFixed(1)+"km")+"）")}
 $("lloc").onclick=()=>{if(!LM)return;if(MEW!=null){meStop();return}if(!navigator.geolocation){setSt("⚠ この端末では現在地が使えません",true);return}
-setSt("現在地を取得中…");$("lloc").textContent="取得中…（タップで中止）";setLocNote(true);let first=true;
-MEW=navigator.geolocation.watchPosition(p=>{MEP={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy||0};meDraw();$("lloc").textContent="現在地を消す";$("lloc").classList.add("on");setLocNote(true);if(first){first=false;meGo(17)}},
-e=>{setSt("⚠ 現在地を取得できません（"+e.message+"）",true);if(first){navigator.geolocation.clearWatch(MEW);MEW=null;$("lloc").textContent="📍 現在地";setLocNote(false)}},{enableHighAccuracy:true,maximumAge:5000,timeout:15000})};
+setLocState("wait");let first=true;
+MEW=navigator.geolocation.watchPosition(p=>{MEP={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy||0};meDraw();setLocState("on");if(first){first=false;meGo(17)}},
+e=>{setSt("⚠ 現在地を取得できません（"+e.message+"）",true);if(first){navigator.geolocation.clearWatch(MEW);MEW=null;setLocState("off")}},{enableHighAccuracy:true,maximumAge:5000,timeout:15000})};
 function drawMap(){syncHist();const A=curArea();selA=A.id;$("lmap").style.cursor=(addMode||moveMode)?"crosshair":"";showLM(A);saveView();
 $("addBtn").classList.toggle("on",addMode===true);$("addBtn").textContent=addMode===true?"地図をタップして配置…":"📍 アパートを追加";
 $("lmBtn").classList.toggle("on",addMode==="lm");$("lmBtn").textContent=addMode==="lm"?"地図をタップして配置…":"🟣 目印を追加"}
