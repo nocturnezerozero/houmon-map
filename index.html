@@ -34,7 +34,10 @@ button{cursor:pointer}button.pri{background:var(--pri);color:#fff;border-color:v
 @keyframes blk{50%{opacity:.25}}
 .pin b{display:block;width:max-content;max-width:8.5em;margin:0 auto 1px;background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:1px 5px;white-space:normal;overflow-wrap:anywhere;line-height:1.25;font-weight:600}
 .pin.sel b{background:var(--fg);color:var(--card);border-color:var(--fg)}
-.pin:not(.sel) b{display:none}
+#lmap:not(.show-names) .pin:not(.sel) b{display:none}
+.lamp{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0;background:var(--bd);transition:background .15s,box-shadow .15s}
+#lnameBtn.lit{background:#2563eb;color:#fff;border-color:#2563eb;font-weight:600}
+#lnameBtn.lit .lamp{background:#fde047;box-shadow:0 0 6px #fde047,0 0 2px #fff}
 .lm{position:absolute;transform:translate(-50%,-8px) scale(var(--ps,1));transform-origin:50% 8px;text-align:center;cursor:pointer;font-size:11px}
 .lm i{display:block;width:16px;height:16px;margin:0 auto;border-radius:50%;background:#9333ea;border:2px solid #fff;box-shadow:0 1px 4px #0006}
 .lm b{display:inline-block;margin-top:2px;background:var(--card);color:var(--fg);border:1px solid #9333ea;border-radius:6px;padding:0 5px;white-space:nowrap;font-weight:600}
@@ -50,6 +53,11 @@ button{cursor:pointer}button.pri{background:var(--pri);color:#fff;border-color:v
 .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
 .hist{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd)}
 .dt td,.dt th{padding:6px 9px}.dt th{position:sticky;top:0;z-index:2;background:var(--card);box-shadow:0 1px 0 var(--bd)}.dt th:first-child{left:0;z-index:4}a.gm{display:inline-block;text-decoration:none;color:#fff;background:var(--pri);border:1px solid var(--pri);border-radius:8px;padding:7px 11px;white-space:nowrap}.hint{color:var(--mut);font-size:13px}.x{color:#dc2626;border:1px solid #dc2626;background:none;padding:3px 9px;font-size:13px}
+.sbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.sbar input{flex:1 1 140px;min-width:0}
+.qbtn{flex:0 0 auto;white-space:nowrap;padding:7px 10px;font-size:14px}
+#qAbs.on{background:#0284c7;color:#fff;border-color:#0284c7;outline:none;font-weight:600}
+#qRef.on{background:#b91c1c;color:#fff;border-color:#b91c1c;outline:none;font-weight:600}
 
 body:not(.am) .adm{display:none!important}
 .ro #adminBtn{display:none!important}
@@ -127,11 +135,11 @@ details>summary{cursor:pointer;font-weight:600}
 <div id="dash"></div>
 <div id="tabs" class="tabs"></div>
 <div id="aset" class="adm"></div>
-<input id="sq" type="search" placeholder="🔍 名前・メモ／「不在」「拒否」" style="width:100%;margin-bottom:6px">
+<div class="sbar"><input id="sq" type="search" placeholder="🔍 名前・メモを検索"><button id="qAbs" type="button" class="qbtn" aria-pressed="false">🚪 不在</button><button id="qRef" type="button" class="qbtn" aria-pressed="false">🚫 拒否</button></div>
 <div id="sres"></div>
 <div id="panel"></div>
 <div class="adm admbox" id="addbox"><div class="hint"><b>🛠 アパート・目印の追加</b></div><div class="bar" style="margin:4px 0"><button id="addBtn">📍 アパートを追加</button><button id="lmBtn">🟣 目印を追加</button></div><div class="row"><input id="llin" placeholder="緯度, 経度（例: 34.123456, 133.987654）" autocomplete="off" style="flex:1;min-width:0"><button id="lladd">数字でアパートを追加</button></div></div>
-<div id="lwrap"><div class="bar" style="margin-top:6px"><button id="lbase">🛰 航空写真</button><button id="lloc">📍 現在地</button></div><p class="hint" style="margin:0 0 6px;font-size:12px">※現在地は、この端末の画面だけに表示され、他の人には共有されません。表示し続けると電池が減りやすいので、使い終わったら「現在地を消す」を押してください。</p><div id="lmap"></div></div>
+<div id="lwrap"><div class="bar" style="margin-top:6px"><button id="lbase">🛰 航空写真</button><button id="lloc">📍 現在地</button><button id="lnameBtn" type="button" aria-pressed="false"><span class="lamp" aria-hidden="true"></span>アパート名</button></div><p id="llocNote" class="hint" style="display:none;margin:0 0 6px;font-size:12px">※現在地は、この端末の画面だけに表示され、他の人には共有されません。表示し続けると電池が減りやすいので、使い終わったら「現在地を消す」を押してください。</p><div id="lmap"></div></div>
 <div class="card" id="info"><div class="legend" id="legend"></div>
 <p class="hint">※「会えた」「ポスティング」の部屋は、訪問から6か月たつと、色が消えて白に戻ります。他の結果（不在・空き家・訪問拒否・訪問不要）は、色が残ります。履歴は、どれも残ります。</p>
 <p class="hint">※データは共有スプレッドシートに保存され、合言葉を知るメンバーと共通です（読み込めない環境ではこの端末に保存）。</p></div>
@@ -421,17 +429,26 @@ for(const p of S.pins){const rs=(p.rooms||[]).map(r=>({r,n:absCount(r)})).filter
 if(!total)return '<p class="hint" style="margin:0 0 8px">不在4回以上の部屋はありません</p>';
 G.sort((a,b)=>order(a.p.area)-order(b.p.area)||a.p.name.localeCompare(b.p.name,"ja",{numeric:true}));
 return '<div class="card" style="margin:0 0 8px;padding:6px"><div class="hint" style="margin:2px 4px">🚪 不在4回以上 '+total+'室（'+G.length+'件のアパート）。部屋をタップすると開きます</div><div style="max-height:320px;overflow-y:auto;overscroll-behavior:auto">'+G.map(g=>{const a=S.areas.find(x=>x.id===g.p.area);return `<div style="border-top:1px solid var(--bd);padding:6px 4px"><div>${esc(g.p.name)} <span class="hint">（${esc(a?a.name:"")}）</span></div><div class="row" style="margin:4px 0 0">${g.rs.map(x=>`<button class="sr" data-id="${esc(g.p.id)}" data-r="${esc(x.r.no)}" style="border:2px solid ${COL[4]}">${esc(x.r.no)} <span class="hint">${x.n}回</span></button>`).join("")}</div></div>`}).join("")+'</div></div>'}
-function drawSearch(){syncHist();const q=kn($("sq").value.trim());const el=$("sres");if(!q){el.innerHTML="";return}
+const syncQuickSearch=q=>{
+  const isAbs=(q==="不在"),isRef=(q==="拒否"||q==="訪問拒否");
+  const ba=$("qAbs"),br=$("qRef");
+  if(ba){ba.classList.toggle("on",isAbs);ba.setAttribute("aria-pressed",isAbs?"true":"false")}
+  if(br){br.classList.toggle("on",isRef);br.setAttribute("aria-pressed",isRef?"true":"false")}
+};
+function drawSearch(){syncHist();const q=kn($("sq").value.trim());syncQuickSearch(q);const el=$("sres");if(!q){el.innerHTML="";return}
 const isRef=(q==="拒否"||q==="訪問拒否"),isAbs=(q==="不在");
+if(isAbs){el.innerHTML=absHtml()}else if(isRef){el.innerHTML=refHtml()}else{
 const hits=[];for(const p of S.pins){if(kn(p.name).includes(q)){hits.push({p});continue}let f=null;for(const r of p.rooms||[]){const v=(r.visits||[]).find(x=>kn(x.m).includes(q));if(v){f={p,r,v};break}}if(f)hits.push(f)}
 const lh=S.lms.filter(l=>kn(l.name).includes(q));
-el.innerHTML=isAbs?absHtml():isRef?refHtml():(hits.length||lh.length)?'<div class="card" style="margin:0 0 8px;padding:6px;max-height:250px;overflow-y:auto;overscroll-behavior:auto">'+hits.map(h=>{const p=h.p;const a=S.areas.find(x=>x.id===p.area);const mm=h.v?`<br><small class="hint">${esc(h.r.no)}号室：${esc(String(h.v.m).slice(0,30))}</small>`:"";return `<button class="sr" data-id="${esc(p.id)}" data-r="${h.r?esc(h.r.no):""}" style="display:block;width:100%;text-align:left;margin:3px 0">${esc(p.name)} <span class="hint">（${esc(a?a.name:"")}）</span>${mm}</button>`}).join("")+lh.map(l=>{const a=S.areas.find(x=>x.id===l.area);return `<button class="sr" data-lid="${esc(l.id)}" style="display:block;width:100%;text-align:left;margin:3px 0;border-left:6px solid #9333ea">🟣 ${esc(l.name)} <span class="hint">（${esc(a?a.name:"")}）</span></button>`}).join("")+'</div>':'<p class="hint" style="margin:0 0 8px">見つかりません</p>';
+el.innerHTML=(hits.length||lh.length)?'<div class="card" style="margin:0 0 8px;padding:6px;max-height:250px;overflow-y:auto;overscroll-behavior:auto">'+hits.map(h=>{const p=h.p;const a=S.areas.find(x=>x.id===p.area);const mm=h.v?`<br><small class="hint">${esc(h.r.no)}号室：${esc(String(h.v.m).slice(0,30))}</small>`:"";return `<button class="sr" data-id="${esc(p.id)}" data-r="${h.r?esc(h.r.no):""}" style="display:block;width:100%;text-align:left;margin:3px 0">${esc(p.name)} <span class="hint">（${esc(a?a.name:"")}）</span>${mm}</button>`}).join("")+lh.map(l=>{const a=S.areas.find(x=>x.id===l.area);return `<button class="sr" data-lid="${esc(l.id)}" style="display:block;width:100%;text-align:left;margin:3px 0;border-left:6px solid #9333ea">🟣 ${esc(l.name)} <span class="hint">（${esc(a?a.name:"")}）</span></button>`}).join("")+'</div>':'<p class="hint" style="margin:0 0 8px">見つかりません</p>';}
 el.querySelectorAll(".sr").forEach(b=>b.onclick=()=>{const lm=b.dataset.lid?S.lms.find(x=>x.id===b.dataset.lid):null;const p=lm?null:S.pins.find(x=>x.id===b.dataset.id);const t=lm||p;if(!t)return;selA=t.area;
 if(lm){selL=lm.id;selP=selR=null}else{selP=p.id;selR=b.dataset.r||null;selL=null}
 addMode=false;moveMode=false;
 if(t.lat!=null)FOCUS={lat:t.lat,lng:t.lng,z:17};
 drawTabs();drawAset();drawMap();
-drawPanel();if(t.lat==null)setSt("この位置は、地図上に未設定です。「📍 移動」を押して、地図をタップしてください");$("sq").value="";el.innerHTML=""})}
+drawPanel();if(t.lat==null)setSt("この位置は、地図上に未設定です。「📍 移動」を押して、地図をタップしてください");$("sq").value="";syncQuickSearch("");el.innerHTML=""})}
+$("qAbs").onclick=()=>{const q=kn($("sq").value.trim());$("sq").value=(q==="不在")?"":"不在";drawSearch()};
+$("qRef").onclick=()=>{const q=kn($("sq").value.trim());$("sq").value=(q==="拒否"||q==="訪問拒否")?"":"拒否";drawSearch()};
 let LM=null,LBase="std",LTs={},LAid=null,LLoad=0,FOCUS=null,LPs=[];
 function loadLeaflet(cb){
 if(window.L){cb();return}
@@ -489,19 +506,25 @@ $("lladd").onclick=addByNum;
 $("llin").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();addByNum()}});
 function setBase(k){if(!LM||LBase===k)return;LM.removeLayer(LTs[LBase]);LBase=k;LTs[k].addTo(LM);$("lbase").textContent=k==="std"?"🛰 航空写真":"🗺 標準地図"}
 $("lbase").onclick=()=>setBase(LBase==="std"?"ph":"std");
+const NAMES_KEY="visitlog_pwa_names";let showNames=false;
+try{showNames=localStorage.getItem(NAMES_KEY)==="1"}catch(e){}
+function applyShowNames(){const m=$("lmap"),b=$("lnameBtn");if(m)m.classList.toggle("show-names",showNames);if(b){b.classList.toggle("lit",showNames);b.setAttribute("aria-pressed",showNames?"true":"false")}}
+$("lnameBtn").onclick=()=>{showNames=!showNames;try{localStorage.setItem(NAMES_KEY,showNames?"1":"0")}catch(e){}applyShowNames()};
+applyShowNames();
+const setLocNote=on=>{const n=$("llocNote");if(n)n.style.display=on?"":"none"};
 let ME=null,MEC=null,MEW=null,MEP=null;
 function meDraw(){if(!LM||!MEP)return;const ll=[MEP.lat,MEP.lng];
 if(!ME){ME=L.marker(ll,{icon:L.divIcon({className:"lpin",html:'<div class="me"><i></i></div>',iconSize:[0,0],iconAnchor:[0,0]}),interactive:false,keyboard:false,zIndexOffset:1000}).addTo(LM);MEC=L.circle(ll,{radius:MEP.acc,color:"#1e3a8a",weight:1,fillColor:"#1e3a8a",fillOpacity:.08,interactive:false}).addTo(LM)}else{ME.setLatLng(ll);MEC.setLatLng(ll);MEC.setRadius(MEP.acc)}}
-function meStop(){if(MEW!=null&&navigator.geolocation)navigator.geolocation.clearWatch(MEW);MEW=null;if(ME&&LM){LM.removeLayer(ME);LM.removeLayer(MEC)}ME=MEC=MEP=null;$("lloc").textContent="📍 現在地";$("lloc").classList.remove("on");setSt("現在地の表示を止めました")}
+function meStop(){if(MEW!=null&&navigator.geolocation)navigator.geolocation.clearWatch(MEW);MEW=null;if(ME&&LM){LM.removeLayer(ME);LM.removeLayer(MEC)}ME=MEC=MEP=null;$("lloc").textContent="📍 現在地";$("lloc").classList.remove("on");setLocNote(false);setSt("現在地の表示を止めました")}
 function meGo(z){if(!LM||!MEP)return;const R=6371e3,r=x=>x*Math.PI/180;let b=null,bd=1e18;
 S.pins.forEach(p=>{if(p.lat==null||p.lng==null)return;const u=r(p.lat-MEP.lat),v=r(p.lng-MEP.lng),h=Math.sin(u/2)**2+Math.cos(r(MEP.lat))*Math.cos(r(p.lat))*Math.sin(v/2)**2,d=2*R*Math.asin(Math.sqrt(h));if(d<bd){bd=d;b=p}});
 if(b&&b.area&&b.area!==selA&&S.areas.some(a=>a.id===b.area)){const A=S.areas.find(a=>a.id===b.area);selA=A.id;selP=selR=null;selL=null;addMode=false;moveMode=false;FOCUS={lat:MEP.lat,lng:MEP.lng,z:z};drawTabs();drawAset();drawMap();drawPanel();
 setSt("📍 現在地に一番近いアパート（"+b.name+"・約"+(bd<1e3?Math.round(bd)+"m":(bd/1e3).toFixed(1)+"km")+"）があるエリア「"+A.name+"」に切り替えました");return}
 LM.setView([MEP.lat,MEP.lng],z);if(b)setSt("📍 現在地を表示しました（一番近いアパート："+b.name+"・約"+(bd<1e3?Math.round(bd)+"m":(bd/1e3).toFixed(1)+"km")+"）")}
 $("lloc").onclick=()=>{if(!LM)return;if(MEW!=null){meStop();return}if(!navigator.geolocation){setSt("⚠ この端末では現在地が使えません",true);return}
-setSt("現在地を取得中…");$("lloc").textContent="取得中…（タップで中止）";let first=true;
-MEW=navigator.geolocation.watchPosition(p=>{MEP={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy||0};meDraw();$("lloc").textContent="現在地を消す";$("lloc").classList.add("on");if(first){first=false;meGo(17)}},
-e=>{setSt("⚠ 現在地を取得できません（"+e.message+"）",true);if(first){navigator.geolocation.clearWatch(MEW);MEW=null;$("lloc").textContent="📍 現在地"}},{enableHighAccuracy:true,maximumAge:5000,timeout:15000})};
+setSt("現在地を取得中…");$("lloc").textContent="取得中…（タップで中止）";setLocNote(true);let first=true;
+MEW=navigator.geolocation.watchPosition(p=>{MEP={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy||0};meDraw();$("lloc").textContent="現在地を消す";$("lloc").classList.add("on");setLocNote(true);if(first){first=false;meGo(17)}},
+e=>{setSt("⚠ 現在地を取得できません（"+e.message+"）",true);if(first){navigator.geolocation.clearWatch(MEW);MEW=null;$("lloc").textContent="📍 現在地";setLocNote(false)}},{enableHighAccuracy:true,maximumAge:5000,timeout:15000})};
 function drawMap(){syncHist();const A=curArea();selA=A.id;$("lmap").style.cursor=(addMode||moveMode)?"crosshair":"";showLM(A);saveView();
 $("addBtn").classList.toggle("on",addMode===true);$("addBtn").textContent=addMode===true?"地図をタップして配置…":"📍 アパートを追加";
 $("lmBtn").classList.toggle("on",addMode==="lm");$("lmBtn").textContent=addMode==="lm"?"地図をタップして配置…":"🟣 目印を追加"}
