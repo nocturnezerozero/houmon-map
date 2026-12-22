@@ -394,7 +394,7 @@ const cutoff=(m)=>{const d=new Date();d.setMonth(d.getMonth()-(m||6));return d.g
 const serviceYearRange=base=>{const d=base||new Date(),y=d.getFullYear(),sy=d.getMonth()>=8?y:y-1,ey=sy+1;return{label:ey+"奉仕年度",start:sy+"-09-01",end:ey+"-08-31",short:sy+"/9/1〜"+ey+"/8/31"}};
 function stat(r,cc){const c=cc||cutoff();const a=(r.visits||[]).slice().sort(cmpVisitAsc);if(!a.length)return -1;
 const z=a[a.length-1],l=T(z);if(l==="met")return z.d>=c?0:-1;if(l==="post")return z.d>=c?6:-1;if(l==="vac")return 5;if(l==="ref")return 7;if(l==="nv")return 8;
-let n=0;for(let i=a.length-1;i>=0;i--){const t=T(a[i]);if(t==="met"||t==="vac"||t==="ref"||t==="nv")break;if(t==="abs")n++}return Math.min(n,4)}
+let n=0;for(let i=a.length-1;i>=0;i--){const t=T(a[i]);if(t==="met"||t==="post"||t==="vac"||t==="ref"||t==="nv")break;if(t==="abs")n++}return Math.min(n,4)}
 const colorOf=s=>s<0?"var(--card)":COL[s];
 const ROOMLEG='<div class="legend"><b>部屋の色</b>'+LBL.map((l,i)=>`<span><span class="dot" style="background:${COL[i]}"></span>${l}</span>`).join("")+`<span><span class="dot" style="background:var(--card);border:1px solid var(--bd)"></span>未訪問（会えた・ポスティングは6か月後）</span></div>`;
 $("legend").innerHTML=`<b>ピンの色</b><span><span class="dot" style="background:var(--pri)"></span>6か月以内に訪問あり</span><span><span class="dot" style="background:#facc15"></span>6か月以上訪問なし</span><span><span class="dot" style="background:#e11d48"></span>選択中（点滅）</span><span><span class="dot" style="background:#9333ea"></span>目印（部屋・履歴なし）</span>`;
@@ -415,7 +415,7 @@ function refHtml(){const L=[];for(const p of S.pins)for(const r of p.rooms||[]){
 L.sort((a,b)=>a.now!==b.now?(a.now?-1:1):(a.v.d<b.v.d?1:a.v.d>b.v.d?-1:0));
 if(!L.length)return '<p class="hint" style="margin:0 0 8px">訪問拒否の部屋はありません</p>';
 return '<div class="card" style="margin:0 0 8px;padding:6px"><div class="hint" style="margin:2px 4px">🚫 訪問拒否 '+L.length+'件（赤＝今も拒否／灰＝過去に拒否）</div>'+L.map(h=>{const a=S.areas.find(x=>x.id===h.p.area);return `<button class="sr" data-id="${esc(h.p.id)}" data-r="${esc(h.r.no)}" style="display:block;width:100%;text-align:left;margin:3px 0;border-left:6px solid ${h.now?"#b91c1c":"#9ca3af"}">${esc(h.p.name)} ${esc(h.r.no)}号室 <span class="hint">（${esc(a?a.name:"")}）</span><br><small class="hint">${h.now?"":"過去に拒否・"}${esc(h.v.d||"")}${h.v.m?" "+esc(String(h.v.m).slice(0,30)):""}</small></button>`}).join("")+'</div>'}
-const absCount=r=>{const a=(r.visits||[]).slice().sort(cmpVisitAsc);let n=0;for(let i=a.length-1;i>=0;i--){const t=T(a[i]);if(t==="met"||t==="vac"||t==="ref"||t==="nv")break;if(t==="abs")n++}return n};
+const absCount=r=>{const a=(r.visits||[]).slice().sort(cmpVisitAsc);let n=0;for(let i=a.length-1;i>=0;i--){const t=T(a[i]);if(t==="met"||t==="post"||t==="vac"||t==="ref"||t==="nv")break;if(t==="abs")n++}return n};
 function absHtml(){const G=[];let total=0;const order=a=>a===selA?-1:S.areas.findIndex(x=>x.id===a);
 for(const p of S.pins){const rs=(p.rooms||[]).map(r=>({r,n:absCount(r)})).filter(x=>x.n>=4);if(rs.length){G.push({p,rs});total+=rs.length}}
 if(!total)return '<p class="hint" style="margin:0 0 8px">不在4回以上の部屋はありません</p>';
