@@ -75,12 +75,17 @@ details>summary{cursor:pointer;font-weight:600}
 #syncBtn span{display:inline-block}
 #syncBtn.busy{opacity:.65;pointer-events:none}
 #syncBtn.busy span{animation:sp .8s linear infinite}
-#loginModal{position:fixed;inset:0;z-index:9999;background:var(--bg);display:none;align-items:center;justify-content:center;padding:16px}
+#loginModal,#impModal{position:fixed;inset:0;z-index:9999;background:var(--bg);display:none;align-items:center;justify-content:center;padding:16px}
+#impModal{background:rgba(0,0,0,.55)}
 .lbox{width:100%;max-width:360px;background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:20px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
 .lbox h2{margin:0 0 8px;font-size:18px}
 .lbox label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
 .lbox input{width:100%;padding:10px 12px}
 #lgErr{color:#dc2626;font-size:13px;min-height:20px;margin:8px 0 0}
+#impSummary table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}
+#impSummary th,#impSummary td{border-bottom:1px solid var(--bd);padding:4px 6px;text-align:right}
+#impSummary th:first-child,#impSummary td:first-child{text-align:left}
+.imp-warn{border:1px solid #dc2626;background:rgba(220,38,38,.12);color:var(--fg);border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9998;background:rgba(28,31,38,.92);color:#fff;padding:10px 16px;border-radius:24px;font-size:13px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none;opacity:0;transition:opacity .2s}
 #toast.show{opacity:1}
 </style></head><body>
@@ -99,6 +104,20 @@ details>summary{cursor:pointer;font-weight:600}
     <div class="row" style="margin-top:12px">
       <button id="lgBtn" class="pri" style="flex:1">ログイン</button>
       <button id="lgCancel" style="display:none">キャンセル</button>
+    </div>
+  </div>
+</div>
+<div id="impModal" role="dialog" aria-modal="true" aria-labelledby="impTitle">
+  <div class="lbox" style="max-width:420px">
+    <h2 id="impTitle">⚠ 全データの置き換え確認</h2>
+    <p class="hint" style="margin:0 0 6px">現在のデータはすべて置き換えられ、取り込み先に含まれないエリア・アパート・履歴は削除されます。</p>
+    <div id="impSummary"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="impBackup" style="width:100%">💾 まず現在のデータを書き出す</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="impCancel" style="flex:1">キャンセル</button>
+      <button id="impExec" style="flex:1;background:#dc2626;color:#fff;border-color:#dc2626">置き換えて取り込む</button>
     </div>
   </div>
 </div>
@@ -327,13 +346,13 @@ const save=()=>{if(dashOn)drawDash();if(candOn)drawCand();
 if(!DB){try{localStorage.setItem("visitlog",JSON.stringify(S))}catch(e){alert("保存できませんでした（容量超過の可能性）")}return}
 const want=docsOf(),colOf={A:COLA,P:COLP,R:COLR};
 Object.keys(want).forEach(k=>{const w=want[k];if(RO&&w.c!=="R")return;if(cache[k]!==w.j){cache[k]=w.j;if(w.c==="R")markSelf(k,w.j);put(colOf[w.c],k,w.v)}});
-Object.keys(cache).forEach(k=>{const c={a:"A",p:"P",r:"R"}[k[0]];if(want[k])return;if(RO&&c!=="R")return;delete cache[k];if(c==="R")markSelf(k,"__DEL__");colOf[c].doc(k).delete().catch(fail)})};
+Object.keys(cache).forEach(k=>{const c={a:"A",p:"P",r:"R"}[k[0]];const col=colOf[c];if(want[k]||!col)return;if(RO&&c!=="R")return;delete cache[k];if(c==="R")markSelf(k,"__DEL__");col.doc(k).delete().catch(fail)})};
 function recompute(){
 const a=document.activeElement;
 if(a&&(a.tagName==="INPUT"||a.tagName==="TEXTAREA")&&(a.closest("#panel")||a.closest("#aset"))){pendApply=true;return}
 const cc={};Object.keys(RA).forEach(k=>cc[k]=norm(RA[k]));Object.keys(RP).forEach(k=>cc[k]=norm(structOf(RP[k])));Object.keys(RR).forEach(k=>cc[k]=norm(RR[k]));Object.keys(RL).forEach(k=>cc[k]=norm(lmOf(RL[k])));
 const vis={};Object.values(RR).forEach(r=>{const key=r.p+"|"+r.r;(vis[key]=vis[key]||[]).push({id:r.id,d:r.d,t:r.t,ok:r.t==="met",m:r.m||""})});
-Object.values(vis).forEach(l=>l.sort((x,y)=>x.id<y.id?-1:1));
+Object.values(vis).forEach(l=>l.sort(cmpVisitAsc));
 const pins=Object.values(RP).map(p=>({id:p.id,name:p.name,x:p.x,y:p.y,lat:p.lat,lng:p.lng,area:p.area,fm:p.fm,mo:p.mo,rooms:(p.rooms||[]).map(r=>({no:r.no,f:r.f,visits:vis[p.id+"|"+r.no]||[]}))}));
 const next=fix({areas:clone(Object.values(RA)),pins:pins,lms:Object.values(RL).map(lmOf)});
 cache=cc;
@@ -362,22 +381,25 @@ if(!RO&&!Object.keys(RP).length&&!Object.keys(RA).length){if(LS&&LS.pins&&LS.pin
 sub(COLA,"area",m=>{RA=m});sub(COLP,"pin",m=>{RP=m});sub(COLP,"lm",m=>{RL=m});sub(COLR,"rec",m=>{RR=m});
 }catch(e){ldOff();setSt("⚠ クラウド接続エラー: "+((e&&e.message)||e),true)}}
 const $=id=>document.getElementById(id);
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const T=v=>v.t||(v.ok?"met":"abs");
-const routeUrl=p=>"https://www.google.com/maps/dir/?api=1&destination="+p.lat+","+p.lng+"&travelmode=driving";
+const cmpVisitAsc=(x,y)=>{const xd=String(x.d||""),yd=String(y.d||"");if(xd!==yd)return xd<yd?-1:1;const xi=String(x.id||""),yi=String(y.id||"");return xi<yi?-1:xi>yi?1:0};
+const cmpVisitDesc=(x,y)=>cmpVisitAsc(y,x);
+const isCoord=(lat,lng)=>lat!=null&&lng!=null&&lat!==""&&lng!==""&&Number.isFinite(Number(lat))&&Number.isFinite(Number(lng))&&Math.abs(Number(lat))<=90&&Math.abs(Number(lng))<=180;
+const routeUrl=p=>"https://www.google.com/maps/dir/?api=1&destination="+encodeURIComponent(Number(p.lat)+","+Number(p.lng))+"&travelmode=driving";
 const LB={met:"✅ 会えた",abs:"🚪 不在",post:"📮 ポスティング",vac:"🏚 空き家",ref:"🚫 訪問拒否",nv:"⛔ 訪問不要"};
 const cutoff=(m)=>{const d=new Date();d.setMonth(d.getMonth()-(m||6));return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const serviceYearRange=base=>{const d=base||new Date(),y=d.getFullYear(),sy=d.getMonth()>=8?y:y-1,ey=sy+1;return{label:ey+"奉仕年度",start:sy+"-09-01",end:ey+"-08-31",short:sy+"/9/1〜"+ey+"/8/31"}};
-function stat(r,cc){const c=cc||cutoff();const a=r.visits.slice().sort((x,y)=>x.d<y.d?-1:x.d>y.d?1:0);if(!a.length)return -1;
+function stat(r,cc){const c=cc||cutoff();const a=(r.visits||[]).slice().sort(cmpVisitAsc);if(!a.length)return -1;
 const z=a[a.length-1],l=T(z);if(l==="met")return z.d>=c?0:-1;if(l==="post")return z.d>=c?6:-1;if(l==="vac")return 5;if(l==="ref")return 7;if(l==="nv")return 8;
 let n=0;for(let i=a.length-1;i>=0;i--){const t=T(a[i]);if(t==="met"||t==="vac"||t==="ref"||t==="nv")break;if(t==="abs")n++}return Math.min(n,4)}
 const colorOf=s=>s<0?"var(--card)":COL[s];
 const ROOMLEG='<div class="legend"><b>部屋の色</b>'+LBL.map((l,i)=>`<span><span class="dot" style="background:${COL[i]}"></span>${l}</span>`).join("")+`<span><span class="dot" style="background:var(--card);border:1px solid var(--bd)"></span>未訪問（会えた・ポスティングは6か月後）</span></div>`;
 $("legend").innerHTML=`<b>ピンの色</b><span><span class="dot" style="background:var(--pri)"></span>6か月以内に訪問あり</span><span><span class="dot" style="background:#facc15"></span>6か月以上訪問なし</span><span><span class="dot" style="background:#e11d48"></span>選択中（点滅）</span><span><span class="dot" style="background:#9333ea"></span>目印（部屋・履歴なし）</span>`;
 function drawTabs(){const t=$("tabs");
-t.innerHTML=S.areas.map(a=>`<button class="tab ${a.id===selA?"on":""}" data-a="${a.id}">${esc(a.name)}</button>`).join("")+'<button class="tab adm" id="tabAdd" title="エリアを追加">＋</button>';
+t.innerHTML=S.areas.map(a=>`<button class="tab ${a.id===selA?"on":""}" data-a="${esc(a.id)}">${esc(a.name)}</button>`).join("")+'<button class="tab adm" id="tabAdd" title="エリアを追加">＋</button>';
 const go=()=>{selP=selR=null;selL=null;addMode=false;moveMode=false;drawTabs();drawAset();drawMap();drawPanel()};
 t.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{selA=b.dataset.a;go()});
 $("tabAdd").onclick=()=>{const a={id:uid(),name:"エリア"+(S.areas.length+1),bg:""};S.areas.push(a);save();selA=a.id;showSet=true;go()};
@@ -389,21 +411,21 @@ $("kview").onclick=()=>{if(!LM)return;const c=LM.getCenter();A.lat=+c.lat.toFixe
 $("adel").onclick=e=>{if(S.areas.length<2){setSt("⚠ エリアは最低1つ必要です",true);return}
 sure(e.currentTarget,()=>{S.pins=S.pins.filter(p=>p.area!==A.id);S.lms=S.lms.filter(l=>l.area!==A.id);S.areas=S.areas.filter(a=>a.id!==A.id);selA=S.areas[0].id;selP=selR=null;selL=null;showSet=false;save();drawTabs();drawAset();drawMap();drawPanel()})}}
 const kn=s=>String(s||"").normalize("NFKC").toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
-function refHtml(){const L=[];for(const p of S.pins)for(const r of p.rooms||[]){const rs=(r.visits||[]).filter(x=>T(x)==="ref").sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:0);if(rs.length)L.push({p,r,v:rs[0],now:stat(r)===7})}
+function refHtml(){const L=[];for(const p of S.pins)for(const r of p.rooms||[]){const rs=(r.visits||[]).filter(x=>T(x)==="ref").sort(cmpVisitDesc);if(rs.length)L.push({p,r,v:rs[0],now:stat(r)===7})}
 L.sort((a,b)=>a.now!==b.now?(a.now?-1:1):(a.v.d<b.v.d?1:a.v.d>b.v.d?-1:0));
 if(!L.length)return '<p class="hint" style="margin:0 0 8px">訪問拒否の部屋はありません</p>';
-return '<div class="card" style="margin:0 0 8px;padding:6px"><div class="hint" style="margin:2px 4px">🚫 訪問拒否 '+L.length+'件（赤＝今も拒否／灰＝過去に拒否）</div>'+L.map(h=>{const a=S.areas.find(x=>x.id===h.p.area);return `<button class="sr" data-id="${h.p.id}" data-r="${esc(h.r.no)}" style="display:block;width:100%;text-align:left;margin:3px 0;border-left:6px solid ${h.now?"#b91c1c":"#9ca3af"}">${esc(h.p.name)} ${esc(h.r.no)}号室 <span class="hint">（${esc(a?a.name:"")}）</span><br><small class="hint">${h.now?"":"過去に拒否・"}${h.v.d}${h.v.m?" "+esc(String(h.v.m).slice(0,30)):""}</small></button>`}).join("")+'</div>'}
-const absCount=r=>{const a=(r.visits||[]).slice().sort((x,y)=>x.d<y.d?-1:x.d>y.d?1:0);let n=0;for(let i=a.length-1;i>=0;i--){const t=T(a[i]);if(t==="met"||t==="vac"||t==="ref"||t==="nv")break;if(t==="abs")n++}return n};
+return '<div class="card" style="margin:0 0 8px;padding:6px"><div class="hint" style="margin:2px 4px">🚫 訪問拒否 '+L.length+'件（赤＝今も拒否／灰＝過去に拒否）</div>'+L.map(h=>{const a=S.areas.find(x=>x.id===h.p.area);return `<button class="sr" data-id="${esc(h.p.id)}" data-r="${esc(h.r.no)}" style="display:block;width:100%;text-align:left;margin:3px 0;border-left:6px solid ${h.now?"#b91c1c":"#9ca3af"}">${esc(h.p.name)} ${esc(h.r.no)}号室 <span class="hint">（${esc(a?a.name:"")}）</span><br><small class="hint">${h.now?"":"過去に拒否・"}${esc(h.v.d||"")}${h.v.m?" "+esc(String(h.v.m).slice(0,30)):""}</small></button>`}).join("")+'</div>'}
+const absCount=r=>{const a=(r.visits||[]).slice().sort(cmpVisitAsc);let n=0;for(let i=a.length-1;i>=0;i--){const t=T(a[i]);if(t==="met"||t==="vac"||t==="ref"||t==="nv")break;if(t==="abs")n++}return n};
 function absHtml(){const G=[];let total=0;const order=a=>a===selA?-1:S.areas.findIndex(x=>x.id===a);
 for(const p of S.pins){const rs=(p.rooms||[]).map(r=>({r,n:absCount(r)})).filter(x=>x.n>=4);if(rs.length){G.push({p,rs});total+=rs.length}}
 if(!total)return '<p class="hint" style="margin:0 0 8px">不在4回以上の部屋はありません</p>';
 G.sort((a,b)=>order(a.p.area)-order(b.p.area)||a.p.name.localeCompare(b.p.name,"ja",{numeric:true}));
-return '<div class="card" style="margin:0 0 8px;padding:6px"><div class="hint" style="margin:2px 4px">🚪 不在4回以上 '+total+'室（'+G.length+'件のアパート）。部屋をタップすると開きます</div><div style="max-height:320px;overflow-y:auto;overscroll-behavior:auto">'+G.map(g=>{const a=S.areas.find(x=>x.id===g.p.area);return `<div style="border-top:1px solid var(--bd);padding:6px 4px"><div>${esc(g.p.name)} <span class="hint">（${esc(a?a.name:"")}）</span></div><div class="row" style="margin:4px 0 0">${g.rs.map(x=>`<button class="sr" data-id="${g.p.id}" data-r="${esc(x.r.no)}" style="border:2px solid ${COL[4]}">${esc(x.r.no)} <span class="hint">${x.n}回</span></button>`).join("")}</div></div>`}).join("")+'</div></div>'}
+return '<div class="card" style="margin:0 0 8px;padding:6px"><div class="hint" style="margin:2px 4px">🚪 不在4回以上 '+total+'室（'+G.length+'件のアパート）。部屋をタップすると開きます</div><div style="max-height:320px;overflow-y:auto;overscroll-behavior:auto">'+G.map(g=>{const a=S.areas.find(x=>x.id===g.p.area);return `<div style="border-top:1px solid var(--bd);padding:6px 4px"><div>${esc(g.p.name)} <span class="hint">（${esc(a?a.name:"")}）</span></div><div class="row" style="margin:4px 0 0">${g.rs.map(x=>`<button class="sr" data-id="${esc(g.p.id)}" data-r="${esc(x.r.no)}" style="border:2px solid ${COL[4]}">${esc(x.r.no)} <span class="hint">${x.n}回</span></button>`).join("")}</div></div>`}).join("")+'</div></div>'}
 function drawSearch(){syncHist();const q=kn($("sq").value.trim());const el=$("sres");if(!q){el.innerHTML="";return}
 const isRef=(q==="拒否"||q==="訪問拒否"),isAbs=(q==="不在");
 const hits=[];for(const p of S.pins){if(kn(p.name).includes(q)){hits.push({p});continue}let f=null;for(const r of p.rooms||[]){const v=(r.visits||[]).find(x=>kn(x.m).includes(q));if(v){f={p,r,v};break}}if(f)hits.push(f)}
 const lh=S.lms.filter(l=>kn(l.name).includes(q));
-el.innerHTML=isAbs?absHtml():isRef?refHtml():(hits.length||lh.length)?'<div class="card" style="margin:0 0 8px;padding:6px;max-height:250px;overflow-y:auto;overscroll-behavior:auto">'+hits.map(h=>{const p=h.p;const a=S.areas.find(x=>x.id===p.area);const mm=h.v?`<br><small class="hint">${esc(h.r.no)}号室：${esc(String(h.v.m).slice(0,30))}</small>`:"";return `<button class="sr" data-id="${p.id}" data-r="${h.r?esc(h.r.no):""}" style="display:block;width:100%;text-align:left;margin:3px 0">${esc(p.name)} <span class="hint">（${esc(a?a.name:"")}）</span>${mm}</button>`}).join("")+lh.map(l=>{const a=S.areas.find(x=>x.id===l.area);return `<button class="sr" data-lid="${l.id}" style="display:block;width:100%;text-align:left;margin:3px 0;border-left:6px solid #9333ea">🟣 ${esc(l.name)} <span class="hint">（${esc(a?a.name:"")}）</span></button>`}).join("")+'</div>':'<p class="hint" style="margin:0 0 8px">見つかりません</p>';
+el.innerHTML=isAbs?absHtml():isRef?refHtml():(hits.length||lh.length)?'<div class="card" style="margin:0 0 8px;padding:6px;max-height:250px;overflow-y:auto;overscroll-behavior:auto">'+hits.map(h=>{const p=h.p;const a=S.areas.find(x=>x.id===p.area);const mm=h.v?`<br><small class="hint">${esc(h.r.no)}号室：${esc(String(h.v.m).slice(0,30))}</small>`:"";return `<button class="sr" data-id="${esc(p.id)}" data-r="${h.r?esc(h.r.no):""}" style="display:block;width:100%;text-align:left;margin:3px 0">${esc(p.name)} <span class="hint">（${esc(a?a.name:"")}）</span>${mm}</button>`}).join("")+lh.map(l=>{const a=S.areas.find(x=>x.id===l.area);return `<button class="sr" data-lid="${esc(l.id)}" style="display:block;width:100%;text-align:left;margin:3px 0;border-left:6px solid #9333ea">🟣 ${esc(l.name)} <span class="hint">（${esc(a?a.name:"")}）</span></button>`}).join("")+'</div>':'<p class="hint" style="margin:0 0 8px">見つかりません</p>';
 el.querySelectorAll(".sr").forEach(b=>b.onclick=()=>{const lm=b.dataset.lid?S.lms.find(x=>x.id===b.dataset.lid):null;const p=lm?null:S.pins.find(x=>x.id===b.dataset.id);const t=lm||p;if(!t)return;selA=t.area;
 if(lm){selL=lm.id;selP=selR=null}else{selP=p.id;selR=b.dataset.r||null;selL=null}
 addMode=false;moveMode=false;
@@ -435,15 +457,15 @@ settingView=true;try{const ak=A.id+"|"+A.lat+"|"+A.lng+"|"+A.z;if(LAid!==ak){LAi
 if(FOCUS){LM.setView([FOCUS.lat,FOCUS.lng],FOCUS.z);FOCUS=null}}finally{settingView=false}
 setTimeout(()=>LM.invalidateSize(),0);drawLP()}
 function drawLP(){if(!LM)return;LPs.forEach(m=>LM.removeLayer(m));LPs=[];const cu=cutoff();
-S.lms.filter(l=>l.area===selA&&l.lat!=null).forEach(l=>{
+S.lms.filter(l=>l.area===selA&&isCoord(l.lat,l.lng)).forEach(l=>{
 const ic=L.divIcon({className:"lpin",html:`<div class="lm ${l.id===selL?"sel":""}"><i></i><b>${esc(l.name)}</b></div>`,iconSize:[0,0],iconAnchor:[0,0]});
-const m=L.marker([l.lat,l.lng],{icon:ic,keyboard:false}).addTo(LM);
+const m=L.marker([Number(l.lat),Number(l.lng)],{icon:ic,keyboard:false}).addTo(LM);
 m.on("click",()=>{if(moveMode)return;selL=l.id;selP=selR=null;addMode=false;drawMap();drawPanel()});
 LPs.push(m)});
-S.pins.filter(p=>p.area===selA&&p.lat!=null).forEach(p=>{
+S.pins.filter(p=>p.area===selA&&isCoord(p.lat,p.lng)).forEach(p=>{
 const old=(p.rooms||[]).some(r=>(r.visits||[]).some(x=>x.d>=cu))?"":"old";
 const ic=L.divIcon({className:"lpin",html:`<div class="pin ${p.id===selP?"sel":""} ${old}"><b>${esc(p.name)}</b><i></i></div>`,iconSize:[0,0],iconAnchor:[0,0]});
-const m=L.marker([p.lat,p.lng],{icon:ic,keyboard:false,zIndexOffset:p.id===selP?1000:0}).addTo(LM);
+const m=L.marker([Number(p.lat),Number(p.lng)],{icon:ic,keyboard:false,zIndexOffset:p.id===selP?1000:0}).addTo(LM);
 m.on("click",()=>{if(moveMode)return;selP=p.id;selR=null;selL=null;addMode=false;drawMap();drawPanel()});
 LPs.push(m)});window.popPid=null}
 function mapClick(e){if(RO)return;
@@ -487,8 +509,32 @@ let moveMode=false;
 $("addBtn").onclick=()=>{addMode=addMode===true?false:true;moveMode=false;drawMap();drawPanel()};
 $("lmBtn").onclick=()=>{addMode=addMode==="lm"?false:"lm";moveMode=false;drawMap();drawPanel()};
 
-function expand(t){const out=[];t.normalize("NFKC").split(/[,、\s]+/).filter(Boolean).forEach(x=>{
-const m=x.match(/^(\d+)-(\d+)$/);if(m&&+m[2]-+m[1]<200){for(let i=+m[1];i<=+m[2];i++)out.push(String(i))}else out.push(x)});return out}
+function expand(t){
+  const out=[];
+  String(t||"").normalize("NFKC").split(/[,、\s]+/).filter(Boolean).forEach(x=>{
+    const tilde=x.match(/^(.*?)(\d+)[~〜](.*?)(\d+)$/);
+    if(tilde&&tilde[1]===tilde[3]){
+      const s=+tilde[2],e=+tilde[4];
+      if(e>=s&&e-s<200){
+        const pad=(tilde[2].startsWith("0")&&tilde[2].length===tilde[4].length)?tilde[2].length:0;
+        for(let i=s;i<=e;i++)out.push(tilde[1]+(pad?String(i).padStart(pad,"0"):String(i)));
+        return;
+      }
+    }
+    const m=x.match(/^(\d+)-(\d+)$/);
+    if(m){
+      const a=m[1],b=m[2],s=+a,e=+b;
+      const isBldgRoom=(b.length>=3&&a.length<b.length&&e-s>20);
+      if(e>s&&e-s<200&&!isBldgRoom){
+        const pad=(a.startsWith("0")&&a.length===b.length)?a.length:0;
+        for(let i=s;i<=e;i++)out.push(pad?String(i).padStart(pad,"0"):String(i));
+        return;
+      }
+    }
+    out.push(x);
+  });
+  return out;
+}
 let selMode=false;const selSet=new Set();let dashOn=false,dashM=6;
 function dashData(m){const fy=m==="fy"?serviceYearRange():null,cu=fy?fy.start:cutoff(m),en=fy?fy.end:null;const rows=S.areas.map(a=>{const c={n:a.name,tot:0,met:0,ab:0,vac:0,ref:0,nv:0,cov:0};
 S.pins.filter(p=>p.area===a.id).forEach(p=>(p.rooms||[]).forEach(r=>{const vs=en?(r.visits||[]).filter(x=>x.d<=en):(r.visits||[]),s=stat({visits:vs},cu),inP=vs.some(x=>x.d>=cu);c.tot++;if(s===0)c.met++;if(s>=1&&s<=4&&inP)c.ab++;if(s===5)c.vac++;if(s===7)c.ref++;if(s===8)c.nv++;if(s===0||s===6||(s>=1&&s<=4&&inP))c.cov++}));return c});
@@ -525,13 +571,13 @@ function drawPanel(focusName,keepInput){syncHist();saveView();if(window.__syncPo
 if(!p){const lm=S.lms.find(x=>x.id===selL);if(lm){drawLmPanel(lm,focusName);return}el._pid=null;el._rid=null;el.innerHTML="";return}
 if(el._pid!==p.id){selMode=false;selSet.clear()}
 const sw=p.lat!=null,first=!(SW.ids[SW.i]===p.id&&SW.i>0);
-let h=`<div class="card">${sw?`<div class="swnav"><button data-nav="-1" ${first?"disabled":""}>◀ 前へ</button><span>左右にフリック<br>でも切り替え</span><button data-nav="1">次へ ▶</button></div>`:""}<div class="row"><input id="pname" ${(RO||!adminOn)?"readonly":""} value="${esc(p.name)}" style="flex:1 1 100%;min-width:0;font-weight:700">${p.lat!=null?`<a class="gm" href="${routeUrl(p)}" target="_blank" rel="noopener">🧭 ルート案内</a>`:""}</div>
-${roomsHtml(p)}${ROOMLEG}<div class="adm admbox"><div class="hint"><b>🛠 このアパートの管理</b></div><div class="row"><button id="pmove" class="${moveMode?"on":""}">${moveMode?"地図をタップ…":"📍 移動"}</button><button id="pdel" class="x">🗑 このアパートを削除（部屋情報も消えます）</button></div>${selHtml()}<div class="row"><input id="rin" placeholder="部屋番号（例: 101,102 または 201-208）" style="flex:1"><button id="radd">部屋を追加</button></div><div class="row"><span class="hint">エリア変更</span><select id="parea" style="font:inherit;padding:6px">${S.areas.map(a=>`<option value="${a.id}" ${a.id===p.area?"selected":""}>${esc(a.name)}</option>`).join("")}</select></div></div></div>`;
+let h=`<div class="card">${sw?`<div class="swnav"><button data-nav="-1" ${first?"disabled":""}>◀ 前へ</button><span>左右にフリック<br>でも切り替え</span><button data-nav="1">次へ ▶</button></div>`:""}<div class="row"><input id="pname" ${(RO||!adminOn)?"readonly":""} value="${esc(p.name)}" style="flex:1 1 100%;min-width:0;font-weight:700">${isCoord(p.lat,p.lng)?`<a class="gm" href="${esc(routeUrl(p))}" target="_blank" rel="noopener">🧭 ルート案内</a>`:""}</div>
+${roomsHtml(p)}${ROOMLEG}<div class="adm admbox"><div class="hint"><b>🛠 このアパートの管理</b></div><div class="row"><button id="pmove" class="${moveMode?"on":""}">${moveMode?"地図をタップ…":"📍 移動"}</button><button id="pdel" class="x">🗑 このアパートを削除（部屋情報も消えます）</button></div>${selHtml()}<div class="row"><input id="rin" placeholder="部屋番号（例: 101,102 または 201-208）" style="flex:1"><button id="radd">部屋を追加</button></div><div class="row"><span class="hint">エリア変更</span><select id="parea" style="font:inherit;padding:6px">${S.areas.map(a=>`<option value="${esc(a.id)}" ${a.id===p.area?"selected":""}>${esc(a.name)}</option>`).join("")}</select></div></div></div>`;
 const r=selMode?null:p.rooms.find(x=>x.no===selR);
-if(r){const vs=[...r.visits].sort((a,b)=>a.d<b.d?1:-1);
+if(r){const vs=[...(r.visits||[])].sort(cmpVisitDesc);
 h+=`<div class="card"><div class="row"><b style="font-size:17px">${esc(r.no)}号室の履歴</b></div>
 <div class="row vw-hide"><input id="vd" type="date" value="${today()}"><input id="vm" placeholder="メモ（任意）" style="flex:1;min-width:140px"></div><div class="row vw-hide"><button class="vt" data-t="met">会えた</button><button class="vt" data-t="abs">会えなかった</button><button class="vt" data-t="post">ポスティング</button><button class="vt" data-t="vac">空き家</button><button class="vt" data-t="ref">訪問拒否</button><button class="vt" data-t="nv">訪問不要</button></div><div id="vwarn" class="vw-hide" style="display:none;margin:6px 0;padding:8px 10px;border:1px solid #dc2626;border-radius:8px;background:rgba(220,38,38,.12);color:var(--fg);font-size:13px;line-height:1.5"></div><div class="row vw-hide"><button id="vrec" class="pri" disabled style="opacity:.45">記録する</button></div>
-${vs.map(v=>`<div class="hist"><span style="flex:1;min-width:0">${v.d} ${LB[T(v)]}${editV===v.id?`<br><input id="vme" value="${esc(v.m||"")}" placeholder="メモ" style="width:100%;margin-top:4px"> <button id="vms">保存</button>`:(v.m?`<br><small class="hint">${esc(v.m)}</small>`:"")}</span><span class="vw-hide" style="white-space:nowrap;margin-left:6px"><button data-memo="${v.id}">✎</button> <button class="x" data-del="${v.id}">🗑 削除</button></span></div>`).join("")||'<p class="hint">まだ履歴がありません</p>'}</div>`}
+${vs.map(v=>`<div class="hist"><span style="flex:1;min-width:0">${esc(v.d||"")} ${esc(LB[T(v)]||T(v)||"不明")}${editV===v.id?`<br><input id="vme" value="${esc(v.m||"")}" placeholder="メモ" style="width:100%;margin-top:4px"> <button id="vms">保存</button>`:(v.m?`<br><small class="hint">${esc(v.m)}</small>`:"")}</span><span class="vw-hide" style="white-space:nowrap;margin-left:6px"><button data-memo="${esc(v.id)}">✎</button> <button class="x" data-del="${esc(v.id)}">🗑 削除</button></span></div>`).join("")||'<p class="hint">まだ履歴がありません</p>'}</div>`}
 const _sameR=(keepInput&&el._pid===p.id&&el._rid===selR);const _kvd=(_sameR&&$("vd"))?$("vd").value:null;const _kvm=(_sameR&&$("vm"))?$("vm").value:null;const _kvme=(_sameR&&$("vme"))?$("vme").value:null;
 const _fl=el.querySelector(".floors");const _sl=(_fl&&el._pid===p.id)?_fl.scrollLeft:0;el._pid=p.id;el._rid=selR;el.innerHTML=h;
 if(_kvd!=null&&$("vd"))$("vd").value=_kvd;if(_kvm!=null&&$("vm"))$("vm").value=_kvm;if(_kvme!=null&&$("vme"))$("vme").value=_kvme;
@@ -540,7 +586,7 @@ if(focusName){const n=$("pname");n.focus();n.select()}
 $("pmove").onclick=()=>{moveMode=!moveMode;addMode=false;setSt(moveMode?"地図をタップして、新しい位置を選んでください":"");drawMap();drawPanel()};
 $("pname").onchange=e=>{if(RO||!adminOn){e.target.value=p.name;return}p.name=e.target.value.trim()||"名称未設定";save();drawMap()};
 $("pdel").onclick=e=>sure(e.currentTarget,()=>{S.pins=S.pins.filter(x=>x!==p);selP=selR=null;save();drawMap();drawPanel()});
-$("radd").onclick=()=>{expand($("rin").value).forEach(n=>{if(!p.rooms.some(r=>r.no===n))p.rooms.push({no:n,visits:[]})});
+$("radd").onclick=()=>{const list=expand($("rin").value);if(!list.length){setSt("⚠ 部屋番号を入力してください",true);return}list.forEach(n=>{if(!p.rooms.some(r=>r.no===n))p.rooms.push({no:n,visits:[]})});
 if(!p.mo)p.rooms.sort((a,b)=>a.no.localeCompare(b.no,"ja",{numeric:true}));save();drawPanel()};
 {const pf=$("pfm");if(pf){pf.value=p.fm==="last"?"last":"auto";pf.onchange=()=>{if(RO)return;if(pf.value==="last")p.fm="last";else delete p.fm;save();drawPanel()}}}
 {const pa=$("parea");if(pa)pa.onchange=()=>{if(RO)return;const A=S.areas.find(a=>a.id===pa.value);if(!A||A.id===p.area)return;p.area=A.id;save();selA=A.id;selR=null;selL=null;if(p.lat!=null)FOCUS={lat:p.lat,lng:p.lng,z:Math.max(16,LM?LM.getZoom():17)};drawTabs();drawAset();drawMap();drawPanel();setSt("エリアを「"+A.name+"」に変更しました")}}
@@ -565,9 +611,9 @@ hit.forEach(r=>{if(fl===null)delete r.f;else r.f=fl});selSet.clear();save();setS
 if(r){const add=t=>{const d=$("vd").value;if(!d){setSt("⚠ 日付が入っていません。日付を選んでください",true);return}r.visits.push({id:uid(),d,t,ok:t==="met",m:$("vm").value.trim()});save();drawPanel()};
 const go=(b,ok)=>{const LT=(window._LT=window._LT||{});if(Date.now()-(LT[b.id]||0)<700)return;LT[b.id]=Date.now();setSt("記録中…");try{add(ok)}catch(e){setSt("⚠ エラー: "+((e&&e.message)||e),true)}};
 let armed=false,armT=0;const TN={met:"会えた",abs:"会えなかった",post:"ポスティング",vac:"空き家",ref:"訪問拒否",nv:"訪問不要"};
-const warnFor=t=>{if(!t)return null;const dv=$("vd").value||today();const b0=stat(r),a0=stat({visits:[...r.visits,{id:"_",d:dv,t}]});return((b0===7||b0===8)&&a0!==b0)?"⚠ この部屋は現在「"+LBL[b0]+"」です。「"+TN[t]+"」を記録すると、状態が「"+(a0<0?"色なし":LBL[a0])+"」に上書きされます（履歴は残ります）。":null};
+const warnFor=t=>{if(!t)return null;const dv=$("vd").value||today();const b0=stat(r),a0=stat({visits:[...r.visits,{id:"\uffff",d:dv,t}]});return((b0===7||b0===8)&&a0!==b0)?"⚠ この部屋は現在「"+LBL[b0]+"」です。「"+TN[t]+"」を記録すると、状態が「"+(a0<0?"色なし":LBL[a0])+"」に上書きされます（履歴は残ります）。":null};
 const warnUpd=()=>{armed=false;const w=warnFor(selT),bx=$("vwarn"),rb=$("vrec");if(bx){bx.style.display=w?"block":"none";bx.textContent=w||""}if(rb){rb.textContent=w?"上書きして記録する":"記録する";rb.style.background=w?"#dc2626":"";rb.style.borderColor=w?"#dc2626":"";rb.style.color=w?"#fff":""}};
-const paintSel=()=>{const dv=$("vd").value||today();el.querySelectorAll(".vt").forEach(b=>{if(b.dataset.t===selT){const s=stat({visits:[...r.visits,{id:"_",d:dv,t:selT}]});b.style.background=colorOf(s);b.style.borderColor=colorOf(s);b.style.color=(s===7||s===0||s===8)?"#fff":"#1c1f26";b.style.fontWeight="700"}else{b.style.background="";b.style.borderColor="";b.style.color="";b.style.fontWeight=""}});const rb=$("vrec");rb.disabled=!selT;rb.style.opacity=selT?"":".45";warnUpd()};
+const paintSel=()=>{const dv=$("vd").value||today();el.querySelectorAll(".vt").forEach(b=>{if(b.dataset.t===selT){const s=stat({visits:[...r.visits,{id:"\uffff",d:dv,t:selT}]});b.style.background=colorOf(s);b.style.borderColor=colorOf(s);b.style.color=(s===7||s===0||s===8)?"#fff":"#1c1f26";b.style.fontWeight="700"}else{b.style.background="";b.style.borderColor="";b.style.color="";b.style.fontWeight=""}});const rb=$("vrec");rb.disabled=!selT;rb.style.opacity=selT?"":".45";warnUpd()};
 el.querySelectorAll(".vt").forEach(b=>b.onclick=()=>{selT=(selT===b.dataset.t)?null:b.dataset.t;paintSel()});
 $("vd").onchange=paintSel;paintSel();
 {const rb=$("vrec");const fire=()=>{if(!selT)return;const t=selT;if(warnFor(t)){const now=Date.now();if(!armed){armed=true;armT=now;rb.textContent="もう一度タップで上書きして記録";setSt("⚠ 上書きの確認：もう一度タップすると記録します");setTimeout(()=>{if(armed&&rb.isConnected)warnUpd()},6000);return}if(now-armT<700)return}selT=null;go(rb,t)};rb.addEventListener("pointerup",fire);rb.addEventListener("click",fire)}
@@ -621,13 +667,60 @@ $("expBtn2").onclick=expFile;
 $("exd").addEventListener("toggle",()=>{$("exp").value=JSON.stringify({areas:S.areas.map(a=>Object.assign({},a,{bg:""})),pins:S.pins,lms:S.lms})});
 document.addEventListener("focusout",()=>{if(pendApply){pendApply=false;setTimeout(()=>{if(DB)recompute()},80)}});
 $("sq").addEventListener("input",drawSearch);
-$("impb").onclick=e=>sure(e.currentTarget,()=>{try{const n=fix(JSON.parse($("imp").value));n.areas.forEach(a=>{const o=S.areas.find(x=>x.id===a.id);if(o&&!a.bg)a.bg=o.bg||""});n.pins.forEach(p=>{p.rooms=p.rooms||[];p.rooms.forEach(r=>(r.visits=r.visits||[]).forEach(v=>{if(!v.id)v.id=uid()}))});n.lms.forEach(l=>{if(!l.id)l.id=uid()});S=n;selA=S.areas[0].id;selP=selR=null;selL=null;drawTabs();drawAset();drawMap();drawPanel();$("imp").value="";bulkSave()}catch(err){setSt("⚠ 取り込めません: "+err.message,true)}});
+const countState=st=>{let rooms=0,vis=0;((st&&st.pins)||[]).forEach(p=>{(p.rooms||[]).forEach(r=>{rooms++;vis+=(r.visits||[]).length})});return{areas:((st&&st.areas)||[]).length,pins:((st&&st.pins)||[]).length,rooms:rooms,vis:vis,lms:((st&&st.lms)||[]).length}};
+function parseOverwriteImport(text){
+  const src=String(text==null?"":text).trim();
+  if(!src)throw new Error("JSONが空です。書き出した文字列を貼り付けてください");
+  const raw=JSON.parse(src);
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw new Error("形式が違います（JSONオブジェクトが必要です）");
+  if(!Array.isArray(raw.areas)||!raw.areas.length||!Array.isArray(raw.pins))throw new Error("必須データ（areas と pins）が不足しているか、エリアが空です");
+  if(raw.lms!=null&&!Array.isArray(raw.lms))throw new Error("lms の形式が違います（配列が必要です）");
+  if(!raw.areas.every(a=>a&&typeof a==="object")||!raw.pins.every(p=>p&&typeof p==="object"))throw new Error("エリアまたはアパートの要素が不正です");
+  if(Array.isArray(raw.lms)&&!raw.lms.every(l=>l&&typeof l==="object"))throw new Error("目印の要素が不正です");
+  const n=fix(clone(raw));
+  n.areas.forEach(a=>{if(!a.id)a.id=uid();const o=S.areas.find(x=>x.id===a.id);if(o&&!a.bg)a.bg=o.bg||""});
+  n.pins.forEach(p=>{if(!p.id)p.id=uid();p.rooms=p.rooms||[];p.rooms.forEach(r=>{r.visits=r.visits||[];r.visits.forEach(v=>{if(!v.id)v.id=uid()})})});
+  n.lms.forEach(l=>{if(!l.id)l.id=uid()});
+  return{data:n,before:countState(S),after:countState(n)};
+}
+let pendingImp=null;
+const closeImpModal=()=>{pendingImp=null;const m=$("impModal");if(m)m.style.display="none"};
+const onImpKey=e=>{if(e.key==="Escape"&&$("impModal")&&$("impModal").style.display==="flex"){e.preventDefault();closeImpModal()}};
+document.addEventListener("keydown",onImpKey);
+$("impCancel").onclick=closeImpModal;
+$("impBackup").onclick=()=>expFile();
+$("impExec").onclick=()=>{
+  if(!pendingImp)return;
+  const n=pendingImp;closeImpModal();
+  S=n;selA=S.areas[0].id;selP=selR=null;selL=null;
+  drawTabs();drawAset();drawMap();drawPanel();$("imp").value="";bulkSave();
+};
+$("impb").onclick=()=>{
+  if(RO){setSt("⚠ 管理者の画面で行ってください",true);return}
+  try{
+    const res=parseOverwriteImport($("imp").value);
+    pendingImp=res.data;
+    const b=res.before,a=res.after;
+    const shrink=(a.pins<b.pins||a.vis<b.vis);
+    const diff=(x,y)=>{const d=y-x;return d===0?"±0":(d>0?"+"+d:String(d))};
+    $("impSummary").innerHTML=(shrink?`<div class="imp-warn"><b>⚠ 件数が減少します！</b><br>取り込み後のアパート数または訪問履歴数が現在より少なくなっています。一部エリアのみのJSONを貼り付けていないか確認してください。</div>`:"")
+      +`<table><thead><tr><th>項目</th><th>現在</th><th>取り込み後</th><th>増減</th></tr></thead><tbody>`
+      +`<tr><td>エリア</td><td>${b.areas}</td><td>${a.areas}</td><td>${diff(b.areas,a.areas)}</td></tr>`
+      +`<tr><td>アパート</td><td>${b.pins}</td><td>${a.pins}</td><td>${diff(b.pins,a.pins)}</td></tr>`
+      +`<tr><td>部屋</td><td>${b.rooms}</td><td>${a.rooms}</td><td>${diff(b.rooms,a.rooms)}</td></tr>`
+      +`<tr><td>訪問履歴</td><td>${b.vis}</td><td>${a.vis}</td><td>${diff(b.vis,a.vis)}</td></tr>`
+      +`<tr><td>目印</td><td>${b.lms}</td><td>${a.lms}</td><td>${diff(b.lms,a.lms)}</td></tr>`
+      +`</tbody></table>`;
+    $("impModal").style.display="flex";
+    $("impCancel").focus();
+  }catch(err){setSt("⚠ 取り込めません: "+err.message,true)}
+};
 async function bulkSave(){
 if(!DB){save();setSt("☁ 取り込みました");return}
 if(RO){setSt("⚠ 管理者の画面で行ってください",true);return}
 const want=docsOf(),colOf={A:COLA,P:COLP,R:COLR};
 const sets=Object.keys(want).filter(k=>cache[k]!==want[k].j);
-const dels=Object.keys(cache).filter(k=>!want[k]);
+const dels=Object.keys(cache).filter(k=>!want[k]&&colOf[{a:"A",p:"P",r:"R"}[k[0]]]);
 const tot=sets.length+dels.length;let n=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const run=async fn=>{for(let t=0;;t++){try{await fn();return}catch(e){if(t>=3)throw e;setSt("再試行中… "+n+" / "+tot);await pause(4000*(t+1))}}};
@@ -638,38 +731,98 @@ for(let i=0;i<sets.length;i+=100){const part=sets.slice(i,i+100);
 await run(()=>Promise.all(part.map(k=>colOf[want[k].c].doc(k).set(want[k].v))));
 part.forEach(k=>{cache[k]=want[k].j});n+=part.length;msg()}
 for(let i=0;i<dels.length;i+=100){const part=dels.slice(i,i+100);
-await run(()=>Promise.all(part.map(k=>colOf[{a:"A",p:"P",r:"R"}[k[0]]].doc(k).delete())));
+await run(()=>Promise.all(part.map(k=>{const col=colOf[{a:"A",p:"P",r:"R"}[k[0]]];return col?col.doc(k).delete():Promise.resolve()})));
 part.forEach(k=>{delete cache[k]});n+=part.length;msg()}
 setSt("☁ 取り込みました（"+tot+"件を保存）")
 }catch(err){setSt("⚠ 取り込みが途中で止まりました（"+n+" / "+tot+"）: "+((err&&err.message)||err),true)}
 finally{window.BULK=false}}
 let ADD=null,NC=0;
 const nid=()=>Date.now().toString(36)+"i"+(NC++).toString(36)+Math.random().toString(36).slice(2,4);
-function planAdd(d){if(!d||!Array.isArray(d.areas)||!Array.isArray(d.pins))throw new Error("形式が違います");
-const amap={},na=[];
-d.areas.forEach(a=>{const o=S.areas.find(x=>kn(x.name)===kn(a.name));if(o)amap[a.name]=o.id;else{const id=nid();amap[a.name]=id;na.push({id:id,name:a.name,lat:a.lat,lng:a.lng,z:a.z})}});
-const pins=[];let skip=0,rooms=0,vis=0;
-d.pins.forEach(p=>{const aid=amap[p.area];if(!aid)return;
-if(S.pins.some(x=>x.area===aid&&kn(x.name)===kn(p.name))){skip++;return}
-const pin={id:nid(),name:p.name,lat:p.lat,lng:p.lng,area:aid,fm:p.fm,mo:p.mo,rooms:[]};
-(p.rooms||[]).forEach(r=>{const room={no:String(r.no),f:r.f,visits:[]};(r.visits||[]).forEach(v=>{room.visits.push({id:nid(),d:v.d,t:v.t,ok:v.t==="met",m:v.m||""});vis++});pin.rooms.push(room);rooms++});
-pins.push(pin)});
-return{areas:na,pins:pins,skip:skip,rooms:rooms,vis:vis}}
-async function runAdd(){const P=ADD;ADD=null;$("addb").disabled=true;$("addb").style.opacity=".45";$("addinfo").textContent="";
-P.areas.forEach(a=>S.areas.push(a));P.pins.forEach(p=>S.pins.push(p));
-const want=docsOf(),colOf={A:COLA,P:COLP,R:COLR};
-const ks=Object.keys(want).filter(k=>cache[k]!==want[k].j);const tot=ks.length;let n=0;
-try{for(let i=0;i<ks.length;i+=100){const part=ks.slice(i,i+100);
-await Promise.all(part.map(k=>{cache[k]=want[k].j;return colOf[want[k].c].doc(k).set(want[k].v)}));
-n+=part.length;setSt("取り込み中… "+n+" \/ "+tot)}
-setSt("☁ 追加しました（エリア"+P.areas.length+"件、アパート"+P.pins.length+"件、部屋"+P.rooms+"件、訪問記録"+P.vis+"件。同名のため足さなかった: "+P.skip+"件）")}
-catch(err){setSt("⚠ 取り込みが途中で止まりました（"+n+" \/ "+tot+"）: "+((err&&err.message)||err),true)}
-drawTabs();drawAset();drawMap();drawPanel()}
+function planAdd(d){
+  if(!d||typeof d!=="object"||Array.isArray(d)||!Array.isArray(d.areas)||!Array.isArray(d.pins))throw new Error("形式が違います（areas と pins が必要です）");
+  const amapById=Object.create(null),amapByName=Object.create(null),na=[];
+  d.areas.forEach(a=>{
+    if(!a||typeof a!=="object")return;
+    const name=String(a.name||"").trim()||"名称未設定";
+    const kName=kn(name);
+    let targetId=amapByName[kName];
+    if(!targetId){
+      const o=S.areas.find(x=>kn(x.name)===kName);
+      if(o)targetId=o.id;
+      else{targetId=nid();na.push({id:targetId,name:name,lat:a.lat,lng:a.lng,z:a.z})}
+      amapByName[kName]=targetId;
+    }
+    if(a.id!=null&&String(a.id)!=="")amapById[String(a.id)]=targetId;
+  });
+  const resolveArea=ref=>{
+    if(ref==null||ref==="")return null;
+    const s=String(ref);
+    if(amapById[s])return amapById[s];
+    const ks=kn(s);
+    if(amapByName[ks])return amapByName[ks];
+    const byId=S.areas.find(x=>x.id===s);
+    if(byId)return byId.id;
+    const byName=S.areas.find(x=>kn(x.name)===ks);
+    return byName?byName.id:null;
+  };
+  const pins=[],lms=[];let skip=0,lmSkip=0,unmapped=0,rooms=0,vis=0;
+  d.pins.forEach(p=>{
+    if(!p||typeof p!=="object")return;
+    const aid=resolveArea(p.area);if(!aid){unmapped++;return}
+    const kp=kn(p.name);
+    if(S.pins.some(x=>x.area===aid&&kn(x.name)===kp)||pins.some(x=>x.area===aid&&kn(x.name)===kp)){skip++;return}
+    const pin={id:nid(),name:p.name,lat:p.lat,lng:p.lng,area:aid,fm:p.fm,mo:p.mo,rooms:[]};
+    (p.rooms||[]).forEach(r=>{
+      const room={no:String(r.no),f:r.f,visits:[]};
+      (r.visits||[]).forEach(v=>{const t=T(v);room.visits.push({id:nid(),d:v.d,t:t,ok:t==="met",m:v.m||""});vis++});
+      pin.rooms.push(room);rooms++;
+    });
+    pins.push(pin);
+  });
+  if(Array.isArray(d.lms)){
+    d.lms.forEach(l=>{
+      if(!l||typeof l!=="object")return;
+      const aid=resolveArea(l.area);if(!aid){unmapped++;return}
+      const kl=kn(l.name);
+      if(S.lms.some(x=>x.area===aid&&kn(x.name)===kl)||lms.some(x=>x.area===aid&&kn(x.name)===kl)){lmSkip++;return}
+      lms.push({id:nid(),name:l.name,x:l.x,y:l.y,lat:l.lat,lng:l.lng,area:aid});
+    });
+  }
+  return{areas:na,pins:pins,lms:lms,skip:skip,lmSkip:lmSkip,unmapped:unmapped,rooms:rooms,vis:vis};
+}
+async function runAdd(){
+  const P=ADD;ADD=null;$("addb").disabled=true;$("addb").style.opacity=".45";$("addinfo").textContent="";
+  if(!P||!(P.areas.length||P.pins.length||P.lms.length)){setSt("追加する新規データはありませんでした");$("addf").value="";return}
+  P.areas.forEach(a=>S.areas.push(a));P.pins.forEach(p=>S.pins.push(p));P.lms.forEach(l=>S.lms.push(l));
+  const want=docsOf(),colOf={A:COLA,P:COLP,R:COLR};
+  const ks=Object.keys(want).filter(k=>cache[k]!==want[k].j);const tot=ks.length;let n=0;
+  const pause=ms=>new Promise(r=>setTimeout(r,ms));
+  const run=async fn=>{for(let t=0;;t++){try{await fn();return}catch(e){if(t>=3)throw e;setSt("再試行中… "+n+" / "+tot);await pause(4000*(t+1))}}};
+  window.BULK=true;
+  try{
+    for(let i=0;i<ks.length;i+=100){
+      const part=ks.slice(i,i+100);
+      await run(()=>Promise.all(part.map(k=>colOf[want[k].c].doc(k).set(want[k].v))));
+      part.forEach(k=>{cache[k]=want[k].j});
+      n+=part.length;setSt("取り込み中… "+n+" / "+tot+"（終わるまで画面を閉じないでください）");
+    }
+    const extra=(P.lms.length?"、目印"+P.lms.length+"件":"")+(P.unmapped?"、エリア不明で除外"+P.unmapped+"件":"")+(P.lmSkip?"、同名目印スキップ"+P.lmSkip+"件":"");
+    setSt("☁ 追加しました（エリア"+P.areas.length+"件、アパート"+P.pins.length+"件、部屋"+P.rooms+"件、訪問記録"+P.vis+"件"+extra+"。同名のため足さなかった: "+P.skip+"件）");
+  }catch(err){
+    setSt("⚠ 取り込みが途中で止まりました（"+n+" / "+tot+"）: "+((err&&err.message)||err),true);
+  }finally{
+    window.BULK=false;$("addf").value="";
+  }
+  drawTabs();drawAset();drawMap();drawPanel();
+}
+$("addf").onclick=e=>{e.target.value=""};
 $("addf").onchange=e=>{const f=e.target.files[0];ADD=null;$("addb").disabled=true;$("addb").style.opacity=".45";$("addinfo").textContent="";if(!f)return;
 if(!DB||RO){$("addinfo").textContent="⚠ クラウドに接続した管理者の画面で行ってください";return}
 const fr=new FileReader();fr.onload=()=>{try{ADD=planAdd(JSON.parse(fr.result));
-$("addinfo").textContent="追加する内容：エリア"+ADD.areas.length+"件（新規）、アパート"+ADD.pins.length+"件、部屋"+ADD.rooms+"件、訪問記録"+ADD.vis+"件。同名のため足さない: "+ADD.skip+"件";
-$("addb").disabled=false;$("addb").style.opacity=""}catch(err){$("addinfo").textContent="⚠ 読み込めません: "+err.message}};
+const totalNew=ADD.areas.length+ADD.pins.length+ADD.lms.length;
+const extra=(ADD.lms.length?"、目印"+ADD.lms.length+"件":"")+(ADD.lmSkip?"、同名目印スキップ"+ADD.lmSkip+"件":"")+(ADD.unmapped?"、エリア不明で除外"+ADD.unmapped+"件":"");
+$("addinfo").textContent="追加する内容：エリア"+ADD.areas.length+"件（新規）、アパート"+ADD.pins.length+"件、部屋"+ADD.rooms+"件、訪問記録"+ADD.vis+"件"+extra+"。同名のため足さない: "+ADD.skip+"件"+(totalNew===0?"（追加対象はありません）":"");
+if(totalNew>0){$("addb").disabled=false;$("addb").style.opacity=""}}catch(err){$("addinfo").textContent="⚠ 読み込めません: "+err.message}};
 fr.onerror=()=>{$("addinfo").textContent="⚠ ファイルを読めません"};fr.readAsText(f)};
 $("addb").onclick=e=>{if(!ADD||!DB||RO)return;sure(e.currentTarget,()=>{runAdd()})};
 function closeMenus(ex){if(ex!=="cand"&&candOn){candOn=false;$("candBtn").classList.remove("on");drawCand()}
@@ -691,7 +844,7 @@ const fd=m=>m<1e3?Math.round(m)+"m":(m/1e3).toFixed(1)+"km";
 el.innerHTML='<div class="card" style="margin:0 0 8px;padding:8px"><div class="row" style="margin:0 0 4px"><b>🚶 今日の候補</b><span class="hint" style="flex:1">'+esc(CP.src)+'から近い順</span><button id="candRe">↻ 現在地を更新</button></div>'
 +'<div class="hint" style="margin:0 0 4px;font-size:12px">6か月以上、どの部屋も訪問されていないアパートです（会えた・会えなかったに関わらず）。</div>'
 +(L.length?'<div style="max-height:320px;overflow-y:auto;overscroll-behavior:contain">'+L.slice(0,20).map(h=>{const a=S.areas.find(x=>x.id===h.p.area);
-return `<button class="cd" data-id="${h.p.id}" style="display:block;width:100%;text-align:left;margin:3px 0;border-left:6px solid #facc15"><b>${esc(h.p.name)}</b> <span class="hint">（${esc(a?a.name:"")}）</span><br><small class="hint">${fd(h.d)} ${h.last?"最終訪問 "+h.last:"訪問記録なし"}</small></button>`}).join("")+'</div>'+(L.length>20?'<div class="hint" style="margin-top:4px">ほか '+(L.length-20)+'件（近い20件だけ表示）</div>':''):'<p class="hint" style="margin:0">該当するアパートはありません</p>')+'</div>';
+return `<button class="cd" data-id="${esc(h.p.id)}" style="display:block;width:100%;text-align:left;margin:3px 0;border-left:6px solid #facc15"><b>${esc(h.p.name)}</b> <span class="hint">（${esc(a?a.name:"")}）</span><br><small class="hint">${fd(h.d)} ${h.last?"最終訪問 "+esc(h.last):"訪問記録なし"}</small></button>`}).join("")+'</div>'+(L.length>20?'<div class="hint" style="margin-top:4px">ほか '+(L.length-20)+'件（近い20件だけ表示）</div>':''):'<p class="hint" style="margin:0">該当するアパートはありません</p>')+'</div>';
 el.querySelectorAll(".cd").forEach(b=>b.onclick=()=>{const p=S.pins.find(x=>x.id===b.dataset.id);if(!p)return;
 selA=p.area;selP=p.id;selR=null;selL=null;addMode=false;moveMode=false;FOCUS={lat:p.lat,lng:p.lng,z:17};drawTabs();drawAset();drawMap();drawPanel()});
 const re=$("candRe");if(re)re.onclick=getCand}
