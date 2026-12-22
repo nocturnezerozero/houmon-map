@@ -53,9 +53,11 @@ button{cursor:pointer}button.pri{background:var(--pri);color:#fff;border-color:v
 .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
 .hist{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd)}
 .dt td,.dt th{padding:6px 9px}.dt th{position:sticky;top:0;z-index:2;background:var(--card);box-shadow:0 1px 0 var(--bd)}.dt th:first-child{left:0;z-index:4}a.gm{display:inline-block;text-decoration:none;color:#fff;background:var(--pri);border:1px solid var(--pri);border-radius:8px;padding:7px 11px;white-space:nowrap}.hint{color:var(--mut);font-size:13px}.x{color:#dc2626;border:1px solid #dc2626;background:none;padding:3px 9px;font-size:13px}
-.sbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
-.sbar input{flex:1 1 140px;min-width:0}
-.qbtn{flex:0 0 auto;white-space:nowrap;padding:7px 10px;font-size:14px}
+#swrap{margin-bottom:6px}
+#sq{width:100%}
+#qbar{display:none;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
+#qbar .qlbl{font-size:12px;color:var(--mut)}
+.qbtn{min-height:30px;padding:4px 11px;font-size:13px;border-radius:16px;color:var(--fg);background:var(--card);border:1px solid var(--bd)}
 #qAbs.on{background:#0284c7;color:#fff;border-color:#0284c7;outline:none;font-weight:600}
 #qRef.on{background:#b91c1c;color:#fff;border-color:#b91c1c;outline:none;font-weight:600}
 
@@ -135,7 +137,7 @@ details>summary{cursor:pointer;font-weight:600}
 <div id="dash"></div>
 <div id="tabs" class="tabs"></div>
 <div id="aset" class="adm"></div>
-<div class="sbar"><input id="sq" type="search" placeholder="🔍 名前・メモを検索"><button id="qAbs" type="button" class="qbtn" aria-pressed="false">🚪 不在</button><button id="qRef" type="button" class="qbtn" aria-pressed="false">🚫 拒否</button></div>
+<div id="swrap"><input id="sq" type="search" placeholder="🔍 名前・メモを検索"><div id="qbar"><span class="qlbl">絞り込み：</span><button id="qAbs" type="button" class="qbtn" aria-pressed="false">不在4回以上</button><button id="qRef" type="button" class="qbtn" aria-pressed="false">訪問拒否</button></div></div>
 <div id="sres"></div>
 <div id="panel"></div>
 <div class="adm admbox" id="addbox"><div class="hint"><b>🛠 アパート・目印の追加</b></div><div class="bar" style="margin:4px 0"><button id="addBtn">📍 アパートを追加</button><button id="lmBtn">🟣 目印を追加</button></div><div class="row"><input id="llin" placeholder="緯度, 経度（例: 34.123456, 133.987654）" autocomplete="off" style="flex:1;min-width:0"><button id="lladd">数字でアパートを追加</button></div></div>
@@ -429,8 +431,11 @@ for(const p of S.pins){const rs=(p.rooms||[]).map(r=>({r,n:absCount(r)})).filter
 if(!total)return '<p class="hint" style="margin:0 0 8px">不在4回以上の部屋はありません</p>';
 G.sort((a,b)=>order(a.p.area)-order(b.p.area)||a.p.name.localeCompare(b.p.name,"ja",{numeric:true}));
 return '<div class="card" style="margin:0 0 8px;padding:6px"><div class="hint" style="margin:2px 4px">🚪 不在4回以上 '+total+'室（'+G.length+'件のアパート）。部屋をタップすると開きます</div><div style="max-height:320px;overflow-y:auto;overscroll-behavior:auto">'+G.map(g=>{const a=S.areas.find(x=>x.id===g.p.area);return `<div style="border-top:1px solid var(--bd);padding:6px 4px"><div>${esc(g.p.name)} <span class="hint">（${esc(a?a.name:"")}）</span></div><div class="row" style="margin:4px 0 0">${g.rs.map(x=>`<button class="sr" data-id="${esc(g.p.id)}" data-r="${esc(x.r.no)}" style="border:2px solid ${COL[4]}">${esc(x.r.no)} <span class="hint">${x.n}回</span></button>`).join("")}</div></div>`}).join("")+'</div></div>'}
+let sqOpen=false;
 const syncQuickSearch=q=>{
   const isAbs=(q==="不在"),isRef=(q==="拒否"||q==="訪問拒否");
+  const qb=$("qbar");
+  if(qb)qb.style.display=((sqOpen&&!q)||isAbs||isRef)?"flex":"none";
   const ba=$("qAbs"),br=$("qRef");
   if(ba){ba.classList.toggle("on",isAbs);ba.setAttribute("aria-pressed",isAbs?"true":"false")}
   if(br){br.classList.toggle("on",isRef);br.setAttribute("aria-pressed",isRef?"true":"false")}
@@ -446,9 +451,13 @@ if(lm){selL=lm.id;selP=selR=null}else{selP=p.id;selR=b.dataset.r||null;selL=null
 addMode=false;moveMode=false;
 if(t.lat!=null)FOCUS={lat:t.lat,lng:t.lng,z:17};
 drawTabs();drawAset();drawMap();
-drawPanel();if(t.lat==null)setSt("この位置は、地図上に未設定です。「📍 移動」を押して、地図をタップしてください");$("sq").value="";syncQuickSearch("");el.innerHTML=""})}
-$("qAbs").onclick=()=>{const q=kn($("sq").value.trim());$("sq").value=(q==="不在")?"":"不在";drawSearch()};
-$("qRef").onclick=()=>{const q=kn($("sq").value.trim());$("sq").value=(q==="拒否"||q==="訪問拒否")?"":"拒否";drawSearch()};
+drawPanel();if(t.lat==null)setSt("この位置は、地図上に未設定です。「📍 移動」を押して、地図をタップしてください");sqOpen=false;$("sq").value="";syncQuickSearch("");el.innerHTML=""})}
+$("sq").addEventListener("focus",()=>{sqOpen=true;syncQuickSearch(kn($("sq").value.trim()))});
+$("sq").addEventListener("blur",e=>{if(e.relatedTarget&&$("swrap")&&!$("swrap").contains(e.relatedTarget)){sqOpen=false;syncQuickSearch(kn($("sq").value.trim()))}});
+document.addEventListener("pointerdown",e=>{if(sqOpen&&$("swrap")&&!$("swrap").contains(e.target)){sqOpen=false;syncQuickSearch(kn($("sq").value.trim()))}},{capture:true,passive:true});
+["qAbs","qRef"].forEach(id=>{$(id).addEventListener("mousedown",e=>e.preventDefault())});
+$("qAbs").onclick=()=>{const q=kn($("sq").value.trim()),on=(q!=="不在");sqOpen=false;$("sq").value=on?"不在":"";$("sq").blur();drawSearch()};
+$("qRef").onclick=()=>{const q=kn($("sq").value.trim()),on=!(q==="拒否"||q==="訪問拒否");sqOpen=false;$("sq").value=on?"拒否":"";$("sq").blur();drawSearch()};
 let LM=null,LBase="std",LTs={},LAid=null,LLoad=0,FOCUS=null,LPs=[];
 function loadLeaflet(cb){
 if(window.L){cb();return}
@@ -928,7 +937,7 @@ window.addEventListener("popstate",e=>{
     else if(selMode){selMode=false;selSet.clear();drawPanel()}
     else if(selR){selR=null;selT=null;drawPanel()}
     else if(selP||selL){selP=null;selR=null;selL=null;selT=null;editV=null;selMode=false;selSet.clear();SW={ids:[],i:0,o:null};drawMap();drawPanel()}
-    else if($("sq")&&$("sq").value.trim()){$("sq").value="";drawSearch()}
+    else if($("sq")&&$("sq").value.trim()){sqOpen=false;$("sq").value="";drawSearch()}
     else if(candOn||dashOn||adminOn){closeMenus("")}
     else{
       userActed=false;
