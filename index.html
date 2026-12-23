@@ -147,7 +147,7 @@ details>summary{cursor:pointer;font-weight:600}
 <div class="card" id="info"><div class="legend" id="legend"></div>
 <p class="hint">※「会えた」「ポスティング」の部屋は、訪問から6か月たつと、色が消えて白に戻ります。他の結果（不在・空き家・訪問拒否・訪問不要）は、色が残ります。履歴は、どれも残ります。</p>
 <p class="hint">※データは共有スプレッドシートに保存され、合言葉を知るメンバーと共通です（読み込めない環境ではこの端末に保存）。</p></div>
-<details class="card adm" id="exd"><summary>💾 データの書き出し・取り込み</summary><p class="hint">下の文字列をすべてコピーして、移行先の「データの取り込み」に貼り付けます。</p><button class="pri adm" id="expBtn2" style="margin:4px 0">💾 JSONファイルを書き出す</button><textarea id="exp" rows="4" readonly style="width:100%"></textarea><div class="adm"><p class="hint">取り込み（管理者のみ）：書き出した文字列を貼り付けて、「取り込む」を押します。今のデータは、置き換わります。</p><textarea id="imp" rows="3" style="width:100%"></textarea><button class="pri" id="impb" data-arml="もう一度タップで取り込む">取り込む</button></div><div class="adm"><hr><p class="hint">追加の取り込み（管理者のみ）：作成した .json ファイルを選びます。今のデータは消えず、足されます。同じエリアに同じ名前のアパートがある場合は、足しません。</p><input id="addf" type="file" accept=".json,application/json"><p id="addinfo" class="hint"></p><button class="pri" id="addb" data-arml="もう一度タップで追加する" disabled style="opacity:.45">追加する</button></div></details>
+<details class="card adm" id="exd"><summary>💾 データの書き出し・取り込み</summary><p class="hint">下の文字列をすべてコピーして、移行先の「データの取り込み」に貼り付けます。</p><button class="pri adm" id="expBtn2" style="margin:4px 0">💾 JSONファイルを書き出す</button><textarea id="exp" rows="4" readonly style="width:100%"></textarea><div class="adm"><p class="hint">取り込み（管理者のみ）：.json ファイルを選ぶか、書き出した文字列を貼り付けて、「取り込む」を押します。今のデータは、置き換わります（変更があった差分だけ保存されます）。</p><div class="row"><input id="impf" type="file" accept=".json,application/json"></div><p id="impinfo" class="hint"></p><textarea id="imp" rows="3" placeholder="または書き出したJSON文字列を貼り付け" style="width:100%"></textarea><button class="pri" id="impb">取り込む</button></div><div class="adm"><hr><p class="hint">追加の取り込み（管理者のみ）：作成した .json ファイルを選びます。今のデータは消えず、足されます。同じエリアに同じ名前のアパートがある場合は、足しません。</p><input id="addf" type="file" accept=".json,application/json"><p id="addinfo" class="hint"></p><button class="pri" id="addb" data-arml="もう一度タップで追加する" disabled style="opacity:.45">追加する</button></div></details>
 <script>window.__errs=[];
 window.addEventListener("error",function(e){window.__err=1;window.__errs.push((e.message||"不明")+" ["+(e.filename?String(e.filename).slice(-30):"")+" "+e.lineno+":"+e.colno+"]");var m="⚠ 画面のエラー: "+(e.message||"不明")+"（行"+e.lineno+"・列"+e.colno+"）";var l=document.getElementById("ld");if(l)l.textContent=m;var t=document.getElementById("st");if(t){t.textContent=m;t.style.color="#dc2626"}});
 window.addEventListener("unhandledrejection",function(e){var m="⚠ エラー: "+((e.reason&&e.reason.message)||e.reason);var l=document.getElementById("ld");if(l&&l.style.display!=="none")l.textContent=m;var t=document.getElementById("st");if(t){t.textContent=m;t.style.color="#dc2626"}});
@@ -713,7 +713,7 @@ document.addEventListener("focusout",()=>{if(pendApply){pendApply=false;setTimeo
 $("sq").addEventListener("input",drawSearch);
 const countState=st=>{let rooms=0,vis=0;((st&&st.pins)||[]).forEach(p=>{(p.rooms||[]).forEach(r=>{rooms++;vis+=(r.visits||[]).length})});return{areas:((st&&st.areas)||[]).length,pins:((st&&st.pins)||[]).length,rooms:rooms,vis:vis,lms:((st&&st.lms)||[]).length}};
 function parseOverwriteImport(text){
-  const src=String(text==null?"":text).trim();
+  const src=String(text==null?"":text).replace(/^\uFEFF/,"").trim();
   if(!src)throw new Error("JSONが空です。書き出した文字列を貼り付けてください");
   const raw=JSON.parse(src);
   if(!raw||typeof raw!=="object"||Array.isArray(raw))throw new Error("形式が違います（JSONオブジェクトが必要です）");
@@ -727,6 +727,29 @@ function parseOverwriteImport(text){
   n.lms.forEach(l=>{if(!l.id)l.id=uid()});
   return{data:n,before:countState(S),after:countState(n)};
 }
+let impFileText=null;
+$("impf").onclick=e=>{e.target.value=""};
+$("impf").onchange=e=>{
+  const f=e.target.files[0];impFileText=null;$("impinfo").textContent="";
+  if(!f)return;
+  if(RO){$("impinfo").textContent="⚠ 管理者の画面で行ってください";return}
+  const fr=new FileReader();
+  fr.onload=()=>{
+    try{
+      const txt=String(fr.result||"").replace(/^\uFEFF/,"");
+      const res=parseOverwriteImport(txt);
+      impFileText=txt;
+      const a=res.after;
+      $("impinfo").textContent="📄 "+f.name+" を読み込みました（エリア"+a.areas+"件・アパート"+a.pins+"件・部屋"+a.rooms+"件・訪問履歴"+a.vis+"件"+(a.lms?"・目印"+a.lms+"件":"")+"）。下の「取り込む」を押すと確認画面が開きます。";
+    }catch(err){
+      impFileText=null;
+      $("impinfo").textContent="⚠ 読み込めません: "+err.message;
+    }
+  };
+  fr.onerror=()=>{$("impinfo").textContent="⚠ ファイルを読めません"};
+  fr.readAsText(f);
+};
+$("imp").addEventListener("input",()=>{if(impFileText!=null){impFileText=null;$("impf").value="";$("impinfo").textContent=""}});
 let pendingImp=null;
 const closeImpModal=()=>{pendingImp=null;const m=$("impModal");if(m)m.style.display="none"};
 const onImpKey=e=>{if(e.key==="Escape"&&$("impModal")&&$("impModal").style.display==="flex"){e.preventDefault();closeImpModal()}};
@@ -737,12 +760,14 @@ $("impExec").onclick=()=>{
   if(!pendingImp)return;
   const n=pendingImp;closeImpModal();
   S=n;selA=S.areas[0].id;selP=selR=null;selL=null;
-  drawTabs();drawAset();drawMap();drawPanel();$("imp").value="";bulkSave();
+  impFileText=null;$("impf").value="";$("impinfo").textContent="";$("imp").value="";
+  drawTabs();drawAset();drawMap();drawPanel();bulkSave();
 };
 $("impb").onclick=()=>{
   if(RO){setSt("⚠ 管理者の画面で行ってください",true);return}
   try{
-    const res=parseOverwriteImport($("imp").value);
+    const srcText=impFileText!=null?impFileText:$("imp").value;
+    const res=parseOverwriteImport(srcText);
     pendingImp=res.data;
     const b=res.before,a=res.after;
     const shrink=(a.pins<b.pins||a.vis<b.vis);
@@ -862,10 +887,11 @@ async function runAdd(){
 $("addf").onclick=e=>{e.target.value=""};
 $("addf").onchange=e=>{const f=e.target.files[0];ADD=null;$("addb").disabled=true;$("addb").style.opacity=".45";$("addinfo").textContent="";if(!f)return;
 if(!DB||RO){$("addinfo").textContent="⚠ クラウドに接続した管理者の画面で行ってください";return}
-const fr=new FileReader();fr.onload=()=>{try{ADD=planAdd(JSON.parse(fr.result));
+const fr=new FileReader();fr.onload=()=>{try{ADD=planAdd(JSON.parse(String(fr.result||"").replace(/^\uFEFF/,"")));
 const totalNew=ADD.areas.length+ADD.pins.length+ADD.lms.length;
 const extra=(ADD.lms.length?"、目印"+ADD.lms.length+"件":"")+(ADD.lmSkip?"、同名目印スキップ"+ADD.lmSkip+"件":"")+(ADD.unmapped?"、エリア不明で除外"+ADD.unmapped+"件":"");
-$("addinfo").textContent="追加する内容：エリア"+ADD.areas.length+"件（新規）、アパート"+ADD.pins.length+"件、部屋"+ADD.rooms+"件、訪問記録"+ADD.vis+"件"+extra+"。同名のため足さない: "+ADD.skip+"件"+(totalNew===0?"（追加対象はありません）":"");
+const zeroMsg=(ADD.skip>0||ADD.lmSkip>0)?"（新規追加の対象はありません。既存アパートの更新を反映したい場合は、上の「取り込み（置き換え）」からファイルを選んでください）":"（追加対象はありません）";
+$("addinfo").textContent="追加する内容：エリア"+ADD.areas.length+"件（新規）、アパート"+ADD.pins.length+"件、部屋"+ADD.rooms+"件、訪問記録"+ADD.vis+"件"+extra+"。同名のため足さない: "+ADD.skip+"件"+(totalNew===0?zeroMsg:"");
 if(totalNew>0){$("addb").disabled=false;$("addb").style.opacity=""}}catch(err){$("addinfo").textContent="⚠ 読み込めません: "+err.message}};
 fr.onerror=()=>{$("addinfo").textContent="⚠ ファイルを読めません"};fr.readAsText(f)};
 $("addb").onclick=e=>{if(!ADD||!DB||RO)return;sure(e.currentTarget,()=>{runAdd()})};
