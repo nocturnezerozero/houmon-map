@@ -45,8 +45,8 @@ button{cursor:pointer}button.pri{background:var(--pri);color:#fff;border-color:v
 .lm b{display:inline-block;margin-top:2px;background:var(--card);color:var(--fg);border:1px solid #9333ea;border-radius:6px;padding:0 5px;white-space:nowrap;font-weight:600}
 .lm.sel i{animation:blk 1s ease-in-out infinite;box-shadow:0 0 0 3px #9333ea66}
 .lm.sel b{background:#9333ea;color:#fff}
-.pin.out,.lm.out{opacity:.42}
-.pin.out:hover,.lm.out:hover{opacity:.8}
+.pin.out{opacity:.42}
+.pin.out:hover{opacity:.8}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px;margin-top:10px}
 .legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:8px}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-2px;margin-right:3px}
@@ -500,11 +500,10 @@ const switchToArea=aid=>{
   LAid=na.id+"|"+na.lat+"|"+na.lng+"|"+na.z;
   return true;
 };
-S.lms.filter(l=>isCoord(l.lat,l.lng)&&(l.id===selL||inView(Number(l.lat),Number(l.lng)))).forEach(l=>{
-const out=l.area!==selA;
-const ic=L.divIcon({className:"lpin",html:`<div class="lm ${l.id===selL?"sel":""} ${out?"out":""}"><i></i><b>${esc(l.name)}</b></div>`,iconSize:[0,0],iconAnchor:[0,0]});
-const m=L.marker([Number(l.lat),Number(l.lng)],{icon:ic,keyboard:false,zIndexOffset:l.id===selL?1000:(out?0:50)}).addTo(LM);
-m.on("click",()=>{if(moveMode)return;const switched=switchToArea(l.area);selL=l.id;selP=selR=null;addMode=false;if(switched){drawTabs();drawAset()}drawMap();drawPanel();if(switched)setSt("エリアを「"+curArea().name+"」に切り替えました")});
+S.lms.filter(l=>isCoord(l.lat,l.lng)).forEach(l=>{
+const ic=L.divIcon({className:"lpin",html:`<div class="lm ${l.id===selL?"sel":""}"><i></i><b>${esc(l.name)}</b></div>`,iconSize:[0,0],iconAnchor:[0,0]});
+const m=L.marker([Number(l.lat),Number(l.lng)],{icon:ic,keyboard:false,zIndexOffset:l.id===selL?1000:50}).addTo(LM);
+m.on("click",()=>{if(moveMode)return;selL=l.id;selP=selR=null;addMode=false;drawMap();drawPanel()});
 LPs.push(m)});
 S.pins.filter(p=>isCoord(p.lat,p.lng)&&(p.id===selP||inView(Number(p.lat),Number(p.lng)))).forEach(p=>{
 const out=p.area!==selA;
