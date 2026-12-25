@@ -45,8 +45,6 @@ button{cursor:pointer}button.pri{background:var(--pri);color:#fff;border-color:v
 .lm b{display:inline-block;margin-top:2px;background:var(--card);color:var(--fg);border:1px solid #9333ea;border-radius:6px;padding:0 5px;white-space:nowrap;font-weight:600}
 .lm.sel i{animation:blk 1s ease-in-out infinite;box-shadow:0 0 0 3px #9333ea66}
 .lm.sel b{background:#9333ea;color:#fff}
-.pin.out{opacity:.42}
-.pin.out:hover{opacity:.8}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px;margin-top:10px}
 .legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:8px}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-2px;margin-right:3px}
@@ -417,8 +415,6 @@ t.innerHTML=S.areas.map(a=>`<button class="tab ${a.id===selA?"on":""}" data-a="$
 const go=()=>{selP=selR=null;selL=null;addMode=false;moveMode=false;drawTabs();drawAset();drawMap();drawPanel()};
 t.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{selA=b.dataset.a;go()});
 $("tabAdd").onclick=()=>{const a={id:uid(),name:"エリア"+(S.areas.length+1),bg:""};S.areas.push(a);save();selA=a.id;showSet=true;go()};
-const onTab=t.querySelector(".tab.on");
-if(onTab&&onTab.scrollIntoView)try{onTab.scrollIntoView({inline:"nearest",block:"nearest"})}catch(e){}
 }
 function drawAset(){const el=$("aset");if(!showSet){el.innerHTML="";return}
 const A=curArea();el.innerHTML=`<div class="admbox"><div class="hint"><b>🛠 エリアの管理</b>（今のタブ）</div><div class="row"><input id="aname" value="${esc(A.name)}" style="flex:1 1 100%;min-width:0;font-weight:700"></div><div class="row"><button id="kview">📌 今の表示を初期位置にする</button></div><div class="row"><span class="hint">このエリアのアパート：${S.pins.filter(p=>p.area===A.id).length}件 目印：${S.lms.filter(l=>l.area===A.id).length}件</span><button id="adel" class="x">🗑 エリアを削除</button></div><p class="hint" style="margin:4px 0 0">削除すると、エリア内のアパート・履歴・目印も消えます。</p></div>`;
@@ -484,33 +480,21 @@ LM=L.map($("lmap"),{zoomControl:true,maxZoom:21});
 const att='<a href="https:\/\/maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>';
 LTs.std=L.tileLayer("https:\/\/tile.openstreetmap.org/{z}/{x}/{y}.png",{maxNativeZoom:19,maxZoom:21,attribution:'© <a href="https:\/\/www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors'});
 LTs.ph=L.tileLayer("https:\/\/cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg",{maxNativeZoom:18,maxZoom:21,attribution:att});
-LBase="std";LTs.std.addTo(LM);LM.on("click",mapClick);LM.on("moveend zoomend",saveView);LM.on("moveend",()=>{if(!settingView)drawLP()});LAid=null}
+LBase="std";LTs.std.addTo(LM);LM.on("click",mapClick);LM.on("moveend zoomend",saveView);LAid=null}
 settingView=true;try{const ak=A.id+"|"+A.lat+"|"+A.lng+"|"+A.z;if(LAid!==ak){LAid=ak;LM.setView([A.lat||34.5946,A.lng||133.7721],A.z||15)}
 if(FOCUS){LM.setView([FOCUS.lat,FOCUS.lng],FOCUS.z);FOCUS=null}}finally{settingView=false}
 setTimeout(()=>LM.invalidateSize(),0);drawLP()}
 function drawLP(){if(!LM)return;LPs.forEach(m=>LM.removeLayer(m));LPs=[];const cu=cutoff();
-let bnd=null;
-try{if(LM.getBounds)bnd=LM.getBounds().pad(0.35)}catch(e){}
-const inView=(lat,lng)=>!bnd||bnd.contains([lat,lng]);
-const switchToArea=aid=>{
-  if(!aid||aid===selA)return false;
-  const na=S.areas.find(a=>a.id===aid);
-  if(!na)return false;
-  selA=na.id;
-  LAid=na.id+"|"+na.lat+"|"+na.lng+"|"+na.z;
-  return true;
-};
-S.lms.filter(l=>isCoord(l.lat,l.lng)).forEach(l=>{
+S.lms.filter(l=>l.area===selA&&isCoord(l.lat,l.lng)).forEach(l=>{
 const ic=L.divIcon({className:"lpin",html:`<div class="lm ${l.id===selL?"sel":""}"><i></i><b>${esc(l.name)}</b></div>`,iconSize:[0,0],iconAnchor:[0,0]});
-const m=L.marker([Number(l.lat),Number(l.lng)],{icon:ic,keyboard:false,zIndexOffset:l.id===selL?1000:50}).addTo(LM);
+const m=L.marker([Number(l.lat),Number(l.lng)],{icon:ic,keyboard:false}).addTo(LM);
 m.on("click",()=>{if(moveMode)return;selL=l.id;selP=selR=null;addMode=false;drawMap();drawPanel()});
 LPs.push(m)});
-S.pins.filter(p=>isCoord(p.lat,p.lng)&&(p.id===selP||inView(Number(p.lat),Number(p.lng)))).forEach(p=>{
-const out=p.area!==selA;
+S.pins.filter(p=>p.area===selA&&isCoord(p.lat,p.lng)).forEach(p=>{
 const old=(p.rooms||[]).some(r=>(r.visits||[]).some(x=>x.d>=cu))?"":"old";
-const ic=L.divIcon({className:"lpin",html:`<div class="pin ${p.id===selP?"sel":""} ${old} ${out?"out":""}"><b>${esc(p.name)}</b><i></i></div>`,iconSize:[0,0],iconAnchor:[0,0]});
-const m=L.marker([Number(p.lat),Number(p.lng)],{icon:ic,keyboard:false,zIndexOffset:p.id===selP?1000:(out?0:100)}).addTo(LM);
-m.on("click",()=>{if(moveMode)return;const switched=switchToArea(p.area);selP=p.id;selR=null;selL=null;addMode=false;if(switched){drawTabs();drawAset()}drawMap();drawPanel();if(switched)setSt("エリアを「"+curArea().name+"」に切り替えました")});
+const ic=L.divIcon({className:"lpin",html:`<div class="pin ${p.id===selP?"sel":""} ${old}"><b>${esc(p.name)}</b><i></i></div>`,iconSize:[0,0],iconAnchor:[0,0]});
+const m=L.marker([Number(p.lat),Number(p.lng)],{icon:ic,keyboard:false,zIndexOffset:p.id===selP?1000:0}).addTo(LM);
+m.on("click",()=>{if(moveMode)return;selP=p.id;selR=null;selL=null;addMode=false;drawMap();drawPanel()});
 LPs.push(m)});window.popPid=null}
 function mapClick(e){if(RO)return;
 const la=+e.latlng.lat.toFixed(6),ln=+e.latlng.lng.toFixed(6);
