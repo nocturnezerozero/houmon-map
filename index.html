@@ -90,10 +90,13 @@ details>summary{cursor:pointer;font-weight:600}
 #syncBtn span{display:inline-block}
 #syncBtn.busy{opacity:.65;pointer-events:none}
 #syncBtn.busy span{animation:sp .8s linear infinite}
-#loginModal,#impModal,#sumModal{position:fixed;inset:0;z-index:9999;background:var(--bg);display:none;align-items:center;justify-content:center;padding:16px}
+#loginModal,#impModal,#sumModal,#delModal{position:fixed;inset:0;z-index:9999;background:var(--bg);display:none;align-items:center;justify-content:center;padding:16px}
 #impModal{background:rgba(0,0,0,.55)}
-#sumModal{background:rgba(0,0,0,.48);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+#sumModal,#delModal{background:rgba(0,0,0,.48);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 .sum-box{width:100%;max-width:440px;max-height:85vh;max-height:85dvh;overflow:hidden;background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;box-shadow:0 12px 32px rgba(0,0,0,.22);display:flex;flex-direction:column;gap:10px}
+.sum-datebar{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.sum-datebar button{flex:0 0 auto;min-height:34px;padding:4px 10px;font-size:13px;white-space:nowrap}
+.sum-datebar input[type="date"]{flex:1;min-width:0;min-height:34px;padding:4px 8px;font-size:14px}
 .sum-kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:0 0 auto}
 .sum-kpi{background:var(--bg);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;text-align:center}
 .sum-kpi .lbl{font-size:12px;color:var(--mut);font-weight:600}
@@ -103,11 +106,15 @@ details>summary{cursor:pointer;font-weight:600}
 .sum-kpi.met .val{color:#16a34a}
 .sum-chips{display:flex;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--mut);flex:0 0 auto}
 .sum-chip{background:var(--bg);border:1px solid var(--bd);border-radius:999px;padding:2px 9px}
+.sum-list-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 auto}
+.sum-list-hdr button{min-height:30px;padding:3px 10px;font-size:12.5px;white-space:nowrap}
 .sum-list{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;min-height:0;flex:1 1 auto;padding-right:2px}
 .sum-item{flex:0 0 auto;display:block;width:100%;text-align:left;padding:9px 11px;border-radius:10px;border:1px solid var(--bd);border-left:5px solid var(--pri);background:var(--card)}
 .sum-item.has-met{border-left-color:#16a34a}
 .sum-item-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .sum-item-sub{font-size:12px;color:var(--mut);margin-top:2px}
+.del-stat{border:1px solid #dc262666;background:rgba(220,38,38,.08);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.6}
+.del-stat b{color:var(--fg)}
 .lbox{width:100%;max-width:360px;background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:20px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
 .lbox h2{margin:0 0 8px;font-size:18px}
 .lbox label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
@@ -159,6 +166,23 @@ details>summary{cursor:pointer;font-weight:600}
       <button id="sumClose" type="button" class="cbtn" aria-label="閉じる">×</button>
     </div>
     <div id="sumBody" style="display:flex;flex-direction:column;gap:10px;min-height:0;flex:1"></div>
+  </div>
+</div>
+<div id="delModal" role="dialog" aria-modal="true" aria-labelledby="delTitle">
+  <div class="lbox" style="max-width:400px">
+    <div class="row" style="margin:0 0 8px;flex-wrap:nowrap">
+      <h2 id="delTitle" style="margin:0;flex:1;min-width:0">⚠ 削除の確認</h2>
+      <button id="delClose" type="button" class="cbtn" aria-label="閉じる">×</button>
+    </div>
+    <div id="delBody"></div>
+    <div id="delConfirmWrap" style="display:none;margin-top:10px">
+      <label for="delInput" id="delInputLbl" style="margin:0 0 4px"></label>
+      <input id="delInput" autocomplete="off">
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button id="delCancel" type="button" style="flex:1">キャンセル</button>
+      <button id="delExec" type="button" style="flex:1;background:#dc2626;color:#fff;border-color:#dc2626;font-weight:700">削除する</button>
+    </div>
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -355,7 +379,7 @@ return{
 <script>
 const COL=["#15803d","#fb923c","#facc15","#a3e635","#38bdf8","#9ca3af","#f472b6","#b91c1c","#4B0082"];
 const LBL=["会えた","不在1回目","不在2回目","不在3回目","不在4回目以上","空き家","ポスティング","訪問拒否","訪問不要"];
-let S={areas:[{id:"a1",name:"エリア1",bg:""}],pins:[],lms:[]},selP=null,selR=null,selL=null,addMode=false,selA="a1",showSet=false,adminOn=false,candOn=false,sumOn=false,CP=null;
+let S={areas:[{id:"a1",name:"エリア1",bg:""}],pins:[],lms:[]},selP=null,selR=null,selL=null,addMode=false,selA="a1",showSet=false,adminOn=false,candOn=false,sumOn=false,sumDate="",delOn=false,CP=null;
 let histReady=false,inPop=false,curH=0,histBusy=false,histTimer=null,histQueued=false,userActed=false,toastTimer=null;
 const VIEW_KEY="visitlog_pwa_view";let viewRestored=false,settingView=false,lastViewStr="";
 function syncHist(){if(!histReady||inPop||histQueued)return;histQueued=true;Promise.resolve().then(syncHistNow)}
@@ -455,8 +479,16 @@ function drawAset(){const el=$("aset");if(!showSet){el.innerHTML="";return}
 const A=curArea();el.innerHTML=`<div class="admbox"><div class="hint"><b>🛠 エリアの管理</b>（今のタブ）</div><div class="row"><input id="aname" value="${esc(A.name)}" style="flex:1 1 100%;min-width:0;font-weight:700"></div><div class="row"><button id="kview">📌 今の表示を初期位置にする</button></div><div class="row"><span class="hint">このエリアのアパート：${S.pins.filter(p=>p.area===A.id).length}件 目印：${S.lms.filter(l=>l.area===A.id).length}件</span><button id="adel" class="x">🗑 エリアを削除</button></div><p class="hint" style="margin:4px 0 0">削除すると、エリア内のアパート・履歴・目印も消えます。</p></div>`;
 $("aname").onchange=e=>{A.name=e.target.value.trim()||"名称未設定";save();drawTabs()};
 $("kview").onclick=()=>{if(!LM)return;const c=LM.getCenter();A.lat=+c.lat.toFixed(6);A.lng=+c.lng.toFixed(6);A.z=LM.getZoom();save();setSt("初期位置を保存しました")};
-$("adel").onclick=e=>{if(S.areas.length<2){setSt("⚠ エリアは最低1つ必要です",true);return}
-sure(e.currentTarget,()=>{S.pins=S.pins.filter(p=>p.area!==A.id);S.lms=S.lms.filter(l=>l.area!==A.id);S.areas=S.areas.filter(a=>a.id!==A.id);selA=S.areas[0].id;selP=selR=null;selL=null;showSet=false;save();drawTabs();drawAset();drawMap();drawPanel()})}}
+$("adel").onclick=()=>{if(S.areas.length<2){setSt("⚠ エリアは最低1つ必要です",true);return}
+const ps=S.pins.filter(p=>p.area===A.id),ls=S.lms.filter(l=>l.area===A.id);
+let nRooms=0,nVis=0;ps.forEach(p=>(p.rooms||[]).forEach(r=>{nRooms++;nVis+=(r.visits||[]).length}));
+openDelModal({
+  title:"⚠ エリアの削除確認",
+  bodyHtml:`<div class="del-stat">エリア「<b>${esc(A.name)}</b>」を削除します。<br>含まれるデータもすべて消えます：<br>・アパート <b>${ps.length}件</b> / 部屋 <b>${nRooms}室</b><br>・訪問履歴 <b>${nVis}件</b> / 目印 <b>${ls.length}件</b></div><p class="hint" style="margin:8px 0 0">この操作は元に戻せません。必要なら先にJSON書き出しでバックアップしてください。</p>`,
+  requireText:A.name,
+  execLabel:"エリアを削除",
+  onExec:()=>{S.pins=S.pins.filter(p=>p.area!==A.id);S.lms=S.lms.filter(l=>l.area!==A.id);S.areas=S.areas.filter(a=>a.id!==A.id);selA=S.areas[0].id;selP=selR=null;selL=null;showSet=false;save();drawTabs();drawAset();drawMap();drawPanel();setSt("エリア「"+A.name+"」を削除しました")}
+})}}
 const kn=s=>String(s||"").normalize("NFKC").toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
 function refHtml(){const L=[];for(const p of S.pins)for(const r of p.rooms||[]){const rs=(r.visits||[]).filter(x=>T(x)==="ref").sort(cmpVisitDesc);if(rs.length)L.push({p,r,v:rs[0],now:stat(r)===7})}
 L.sort((a,b)=>a.now!==b.now?(a.now?-1:1):(a.v.d<b.v.d?1:a.v.d>b.v.d?-1:0));
@@ -678,7 +710,15 @@ $("pclose").onclick=()=>{selP=null;selR=null;selT=null;editV=null;selMode=false;
 if($("rclose"))$("rclose").onclick=()=>{selR=null;selT=null;editV=null;drawPanel()};
 $("pmove").onclick=()=>{moveMode=!moveMode;addMode=false;setSt(moveMode?"地図をタップして、新しい位置を選んでください":"");drawMap();drawPanel()};
 $("pname").onchange=e=>{if(RO||!adminOn){e.target.value=p.name;return}p.name=e.target.value.trim()||"名称未設定";save();drawMap()};
-$("pdel").onclick=e=>sure(e.currentTarget,()=>{S.pins=S.pins.filter(x=>x!==p);selP=selR=null;save();drawMap();drawPanel()});
+$("pdel").onclick=()=>{if(RO)return;
+const nRooms=(p.rooms||[]).length;let nVis=0;(p.rooms||[]).forEach(r=>{nVis+=(r.visits||[]).length});
+const aObj=S.areas.find(a=>a.id===p.area);
+openDelModal({
+  title:"⚠ アパートの削除確認",
+  bodyHtml:`<div class="del-stat">アパート「<b>${esc(p.name)}</b>」${aObj?`（${esc(aObj.name)}）`:""}を削除します。<br>・部屋 <b>${nRooms}室</b> / 訪問履歴 <b>${nVis}件</b> もすべて消えます。</div><p class="hint" style="margin:8px 0 0">この操作は元に戻せません。</p>`,
+  execLabel:"アパートを削除",
+  onExec:()=>{S.pins=S.pins.filter(x=>x!==p);selP=selR=null;save();drawMap();drawPanel();setSt("アパート「"+p.name+"」を削除しました")}
+})};
 $("radd").onclick=()=>{const list=expand($("rin").value);if(!list.length){setSt("⚠ 部屋番号を入力してください",true);return}list.forEach(n=>{if(!p.rooms.some(r=>r.no===n))p.rooms.push({no:n,visits:[]})});
 if(!p.mo)p.rooms.sort((a,b)=>a.no.localeCompare(b.no,"ja",{numeric:true}));save();drawPanel()};
 {const pf=$("pfm");if(pf){pf.value=p.fm==="last"?"last":"auto";pf.onchange=()=>{if(RO)return;if(pf.value==="last")p.fm="last";else delete p.fm;save();drawPanel()}}}
@@ -693,8 +733,15 @@ $("rnb").onclick=()=>{if(RO)return;const hit=p.rooms.filter(r=>selSet.has(r.no))
 const nn=String($("rnm").value||"").trim();if(!nn){setSt("⚠ 新しい名称を入れてください",true);return}
 if(nn!==hit[0].no&&p.rooms.some(r=>r.no===nn)){setSt("⚠ 同じ名称の部屋がすでにあります",true);return}
 const old=hit[0].no;hit[0].no=nn;if(!p.mo)p.rooms.sort((a,b)=>a.no.localeCompare(b.no,"ja",{numeric:true}));selSet.clear();selR=null;save();setSt("「"+old+"」を「"+nn+"」に変更しました");drawPanel()};
-$("sdel").onclick=e=>{if(RO)return;const n=p.rooms.filter(r=>selSet.has(r.no)).length;if(!n){setSt("⚠ 部屋が選ばれていません。部屋をタップして選んでください",true);return}
-const b=e.currentTarget;b.dataset.arml="もう一度タップで"+n+"室を削除";sure(b,()=>{p.rooms=p.rooms.filter(r=>!selSet.has(r.no));selSet.clear();selR=null;save();setSt(n+"室を削除しました");drawPanel()})};
+$("sdel").onclick=()=>{if(RO)return;const hit=p.rooms.filter(r=>selSet.has(r.no));const n=hit.length;if(!n){setSt("⚠ 部屋が選ばれていません。部屋をタップして選んでください",true);return}
+let nVis=0;hit.forEach(r=>{nVis+=(r.visits||[]).length});
+const preview=hit.slice(0,12).map(r=>r.no).join(", ")+(n>12?" ほか"+(n-12)+"室":"");
+openDelModal({
+  title:"⚠ 部屋の削除確認",
+  bodyHtml:`<div class="del-stat">「<b>${esc(p.name)}</b>」から <b>${n}室</b> を削除します。<br>・対象：${esc(preview)}<br>・消える訪問履歴：<b>${nVis}件</b></div><p class="hint" style="margin:8px 0 0">この操作は元に戻せません。</p>`,
+  execLabel:n+"室を削除",
+  onExec:()=>{p.rooms=p.rooms.filter(r=>!selSet.has(r.no));selSet.clear();selR=null;save();setSt(n+"室を削除しました");drawPanel()}
+})};
 const mv=(id,how)=>{$(id).onclick=()=>{if(RO)return;if(!selSet.size){setSt("⚠ 部屋が選ばれていません。部屋をタップして選んでください",true);return}moveSel(p,how);save();drawPanel()}};
 mv("mlf","left");mv("mrt","right");mv("mhd","head");mv("mtl","tail");
 $("msort").onclick=e=>sure(e.currentTarget,()=>{p.rooms.sort((a,b)=>a.no.localeCompare(b.no,"ja",{numeric:true}));delete p.mo;save();setSt("番号順に戻しました");drawPanel()});
@@ -950,8 +997,44 @@ if(ex!=="admin"&&adminOn)setAdmin(false)}
 $("dashBtn").onclick=()=>{dashOn=!dashOn;if(dashOn)closeMenus("dash");$("dashBtn").classList.toggle("on",dashOn);drawDash()};
 $("adminBtn").onclick=()=>{if(RO)return;if(!adminOn)closeMenus("admin");setAdmin(!adminOn)};
 function setAdmin(on){adminOn=on;document.body.classList.toggle("am",adminOn);const b=$("adminBtn");b.classList.toggle("pri",adminOn);b.textContent=adminOn?"✔ 管理を終わる":"🛠 管理";
-if(!adminOn){addMode=false;moveMode=false;selMode=false;selSet.clear();if(sumOn)closeSum()}showSet=adminOn;drawTabs();drawAset();drawMap();drawPanel()}
-function drawSum(){const body=$("sumBody");if(!body)return;const d=today();
+if(!adminOn){addMode=false;moveMode=false;selMode=false;selSet.clear();if(sumOn)closeSum();if(delOn)closeDelModal()}showSet=adminOn;drawTabs();drawAset();drawMap();drawPanel()}
+let delCb=null;
+const closeDelModal=()=>{delOn=false;delCb=null;const m=$("delModal");if(m)m.style.display="none";const i=$("delInput");if(i)i.value="";syncHist()};
+const openDelModal=opts=>{
+  if(RO||!adminOn)return;
+  const m=$("delModal"),tt=$("delTitle"),bd=$("delBody"),cw=$("delConfirmWrap"),il=$("delInputLbl"),ip=$("delInput"),ex=$("delExec");
+  tt.textContent=opts.title||"⚠ 削除の確認";
+  bd.innerHTML=opts.bodyHtml||"";
+  ex.textContent=opts.execLabel||"削除する";
+  delCb=opts.onExec||null;
+  const req=opts.requireText!=null?String(opts.requireText):null;
+  const updBtn=()=>{const ok=req===null||ip.value.trim()===req.trim();ex.disabled=!ok;ex.style.opacity=ok?"":".45"};
+  if(req!==null){
+    cw.style.display="block";
+    il.textContent="確認のため「"+req+"」と入力してください";
+    ip.placeholder=req;
+    ip.value="";
+    ip.oninput=updBtn;
+  }else{
+    cw.style.display="none";
+    ip.value="";
+    ip.oninput=null;
+  }
+  updBtn();
+  delOn=true;
+  m.style.display="flex";
+  syncHist();
+  if(req!==null)setTimeout(()=>{try{ip.focus()}catch(e){}},60);
+};
+$("delClose").onclick=closeDelModal;
+$("delCancel").onclick=closeDelModal;
+$("delExec").onclick=()=>{if($("delExec").disabled)return;const fn=delCb;closeDelModal();if(fn)fn()};
+$("delModal").addEventListener("click",e=>{if(e.target===$("delModal"))closeDelModal()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&delOn){e.preventDefault();closeDelModal()}});
+const shiftDay=(ymd,delta)=>{const [y,m,dd]=ymd.split("-").map(Number);const dt=new Date(y,m-1,dd+delta);return dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0")};
+const copyText=async txt=>{if(navigator.clipboard&&navigator.clipboard.writeText){try{await navigator.clipboard.writeText(txt);return true}catch(e){}}try{const ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.focus();ta.select();const ok=document.execCommand("copy");ta.remove();return ok}catch(e){return false}};
+function drawSum(){const body=$("sumBody");if(!body)return;const td=today();const d=sumDate||td;const isToday=(d===td);
+const tt=$("sumTitle");if(tt)tt.textContent=isToday?"📋 本日のサマリ":"📋 活動サマリ";
 let tot=0,met=0;const cnt={met:0,abs:0,post:0,vac:0,ref:0,nv:0},byP=new Map();
 const am=new Map();S.areas.forEach(a=>am.set(a.id,a.name));
 for(const p of S.pins){for(const r of (p.rooms||[])){for(const v of (r.visits||[])){if(v.d!==d)continue;
@@ -959,20 +1042,31 @@ const t=T(v);tot++;if(t in cnt)cnt[t]++;if(t==="met")met++;
 let g=byP.get(p.id);if(!g){g={p:p,area:am.get(p.area)||"",tot:0,met:0};byP.set(p.id,g)}
 g.tot++;if(t==="met")g.met++}}}
 const list=[...byP.values()].sort((a,b)=>b.tot-a.tot||a.p.name.localeCompare(b.p.name,"ja",{numeric:true}));
-const chips=[["abs","不在"],["post","ポスティング"],["vac","空き家"],["ref","訪問拒否"],["nv","訪問不要"]].filter(([k])=>cnt[k]>0).map(([k,lbl])=>`<span class="sum-chip">${lbl} ${cnt[k]}件</span>`).join("");
-body.innerHTML=`<div class="hint" style="margin:0;font-size:12.5px">${esc(d)} の記録${list.length?" ・ "+list.length+"棟":""}</div>`
+const subParts=[["abs","不在"],["post","ポスティング"],["vac","空き家"],["ref","訪問拒否"],["nv","訪問不要"]].filter(([k])=>cnt[k]>0);
+const chips=subParts.map(([k,lbl])=>`<span class="sum-chip">${lbl} ${cnt[k]}件</span>`).join("");
+const copyLines=[`【${d} の訪問サマリ】`,`訪問件数：${tot}件${list.length?"（"+list.length+"棟）":""}`,`会えた：${met}件`];
+if(subParts.length)copyLines.push("（"+subParts.map(([k,lbl])=>`${lbl}：${cnt[k]}件`).join(" / ")+"）");
+if(list.length){copyLines.push("");list.forEach(g=>copyLines.push(`・${g.p.name}（${g.area}）訪問${g.tot}件${g.met?" / 会えた"+g.met+"件":""}`))}
+const shareText=copyLines.join("\n");
+body.innerHTML=`<div class="sum-datebar"><button type="button" id="sumPrev">◀ 前日</button><input type="date" id="sumDateIn" value="${esc(d)}" aria-label="日付"><button type="button" id="sumNext">翌日 ▶</button>${isToday?"":`<button type="button" id="sumToday">今日</button>`}</div>`
++`<div class="hint" style="margin:0;font-size:12.5px;flex:0 0 auto">${esc(d)} の記録${list.length?" ・ "+list.length+"棟":""}</div>`
 +`<div class="sum-kpis"><div class="sum-kpi"><div class="lbl">訪問件数</div><div class="val">${tot}<small>件</small></div></div><div class="sum-kpi met"><div class="lbl">会えた</div><div class="val">${met}<small>件</small></div></div></div>`
 +(chips?`<div class="sum-chips">${chips}</div>`:"")
-+`<div class="hint" style="margin:2px 0 0;font-weight:600;color:var(--fg)">行ったアパート（エリア）</div>`
-+(list.length?`<div class="sum-list">${list.map(g=>`<button type="button" class="sum-item ${g.met?"has-met":""}" data-pid="${esc(g.p.id)}"><div class="sum-item-top"><b style="min-width:0;overflow-wrap:anywhere">${esc(g.p.name)}</b><span class="hint" style="white-space:nowrap">${esc(g.area)}</span></div><div class="sum-item-sub">訪問 ${g.tot}件${g.met?` ・ <b style="color:#16a34a">会えた ${g.met}件</b>`:""}</div></button>`).join("")}</div>`:`<p class="hint" style="margin:14px 0;text-align:center">本日の訪問記録はまだありません</p>`);
++`<div class="sum-list-hdr"><span class="hint" style="font-weight:600;color:var(--fg)">行ったアパート（エリア）</span><button type="button" id="sumCopy" ${tot?"":"disabled style='opacity:.45'"}>📋 結果をコピー</button></div>`
++(list.length?`<div class="sum-list">${list.map(g=>`<button type="button" class="sum-item ${g.met?"has-met":""}" data-pid="${esc(g.p.id)}"><div class="sum-item-top"><b style="min-width:0;overflow-wrap:anywhere">${esc(g.p.name)}</b><span class="hint" style="white-space:nowrap">${esc(g.area)}</span></div><div class="sum-item-sub">訪問 ${g.tot}件${g.met?` ・ <b style="color:#16a34a">会えた ${g.met}件</b>`:""}</div></button>`).join("")}</div>`:`<p class="hint" style="margin:14px 0;text-align:center">${isToday?"本日":"この日"}の訪問記録はまだありません</p>`);
+$("sumPrev").onclick=()=>{sumDate=shiftDay(d,-1);drawSum()};
+$("sumNext").onclick=()=>{sumDate=shiftDay(d,1);drawSum()};
+$("sumDateIn").onchange=e=>{sumDate=e.target.value||today();drawSum()};
+const stBtn=$("sumToday");if(stBtn)stBtn.onclick=()=>{sumDate=today();drawSum()};
+const cpBtn=$("sumCopy");if(cpBtn)cpBtn.onclick=async()=>{if(!tot)return;const ok=await copyText(shareText);showToast(ok?"サマリをコピーしました":"コピーできませんでした",2000)};
 body.querySelectorAll("[data-pid]").forEach(b=>b.onclick=()=>{const p=S.pins.find(x=>x.id===b.dataset.pid);if(!p)return;
 closeSum();selA=p.area;selP=p.id;selR=null;selL=null;addMode=false;moveMode=false;if(p.lat!=null&&p.lng!=null)FOCUS={lat:p.lat,lng:p.lng,z:17};drawTabs();drawAset();drawMap();drawPanel()})}
-const openSum=()=>{if(RO||!adminOn)return;sumOn=true;drawSum();$("sumModal").style.display="flex";syncHist()};
+const openSum=()=>{if(RO||!adminOn)return;sumDate=today();sumOn=true;drawSum();$("sumModal").style.display="flex";syncHist()};
 const closeSum=()=>{sumOn=false;const m=$("sumModal");if(m)m.style.display="none";syncHist()};
 $("sumBtn").onclick=openSum;
 $("sumClose").onclick=closeSum;
 $("sumModal").addEventListener("click",e=>{if(e.target===$("sumModal"))closeSum()});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&sumOn){e.preventDefault();closeSum()}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&sumOn&&!delOn){e.preventDefault();closeSum()}});
 function drawCand(){syncHist();const el=$("cand");if(!candOn){el.innerHTML="";return}
 if(!CP){el.innerHTML='<div class="card" style="margin:0 0 8px">現在地を取得中…</div>';return}
 const R=6371e3,r=x=>x*Math.PI/180,L=[],cut=cutoff();
@@ -1003,7 +1097,7 @@ $("syncBtn").onclick=async()=>{const b=$("syncBtn");if(!DB){showToast("接続準
 
 const showToast=(msg,ms)=>{const t=$("toast");if(!t)return;t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),ms||2500)};
 const isLoginCancelable=()=>{const m=$("loginModal"),c=$("lgCancel");return !!(m&&m.style.display==="flex"&&c&&c.style.display!=="none")};
-const uiDepth=()=>{let d=0;if(candOn||dashOn||adminOn)d++;if($("sq")&&$("sq").value.trim())d++;if(selP||selL)d++;if(addMode||moveMode)d++;if(selR||selMode)d++;if(editV)d++;if(sumOn)d++;if(isLoginCancelable())d++;return d};
+const uiDepth=()=>{let d=0;if(candOn||dashOn||adminOn)d++;if($("sq")&&$("sq").value.trim())d++;if(selP||selL)d++;if(addMode||moveMode)d++;if(selR||selMode)d++;if(editV)d++;if(sumOn)d++;if(delOn)d++;if(isLoginCancelable())d++;return d};
 function syncHistNow(){
   histQueued=false;
   if(histBusy)return;
@@ -1041,6 +1135,7 @@ window.addEventListener("popstate",e=>{
   inPop=true;
   try{
     if(isLoginCancelable()){$("lgCancel").click()}
+    else if(delOn){closeDelModal()}
     else if(sumOn){closeSum()}
     else if(editV){editV=null;drawPanel()}
     else if(addMode||moveMode){addMode=false;moveMode=false;setSt("");drawMap();drawPanel()}
