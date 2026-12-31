@@ -93,10 +93,15 @@ details>summary{cursor:pointer;font-weight:600}
 #loginModal,#impModal,#sumModal,#delModal{position:fixed;inset:0;z-index:9999;background:var(--bg);display:none;align-items:center;justify-content:center;padding:16px}
 #impModal{background:rgba(0,0,0,.55)}
 #sumModal,#delModal{background:rgba(0,0,0,.48);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
-.sum-box{width:100%;max-width:440px;max-height:85vh;max-height:85dvh;overflow:hidden;background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;box-shadow:0 12px 32px rgba(0,0,0,.22);display:flex;flex-direction:column;gap:10px}
+#sumModal{align-items:flex-start;padding-top:calc(18px + env(safe-area-inset-top,0px))}
+.sum-box{width:100%;max-width:440px;max-height:calc(100vh - 36px);max-height:calc(100dvh - 36px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow:hidden;background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;box-shadow:0 12px 32px rgba(0,0,0,.22);display:flex;flex-direction:column;gap:10px}
 .sum-datebar{display:flex;align-items:center;gap:6px;flex:0 0 auto}
-.sum-datebar button{flex:0 0 auto;min-height:34px;padding:4px 10px;font-size:13px;white-space:nowrap}
-.sum-datebar input[type="date"]{flex:1;min-width:0;min-height:34px;padding:4px 8px;font-size:14px}
+.sum-datebar button{flex:0 0 auto;min-height:36px;padding:4px 12px;font-size:13px;white-space:nowrap}
+.sum-cal-btn{position:relative;flex:0 0 auto;width:42px;height:36px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--fg);cursor:pointer;overflow:hidden}
+.sum-cal-btn svg{width:18px;height:18px;pointer-events:none}
+.sum-cal-btn input[type="date"]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0;padding:0;border:0}
+.sum-date-lbl{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex:0 0 auto;font-size:16px;font-weight:700;color:var(--fg);letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.sum-date-lbl .cnt{font-size:13px;font-weight:600;color:var(--mut)}
 .sum-kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:0 0 auto}
 .sum-kpi{background:var(--bg);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;text-align:center}
 .sum-kpi .lbl{font-size:12px;color:var(--mut);font-weight:600}
@@ -1048,15 +1053,18 @@ const copyLines=[`【${d} の訪問サマリ】`,`訪問件数：${tot}件${list
 if(subParts.length)copyLines.push("（"+subParts.map(([k,lbl])=>`${lbl}：${cnt[k]}件`).join(" / ")+"）");
 if(list.length){copyLines.push("");list.forEach(g=>copyLines.push(`・${g.p.name}（${g.area}）訪問${g.tot}件${g.met?" / 会えた"+g.met+"件":""}`))}
 const shareText=copyLines.join("\n");
-body.innerHTML=`<div class="sum-datebar"><button type="button" id="sumPrev">◀ 前日</button><input type="date" id="sumDateIn" value="${esc(d)}" aria-label="日付"><button type="button" id="sumNext">翌日 ▶</button>${isToday?"":`<button type="button" id="sumToday">今日</button>`}</div>`
-+`<div class="hint" style="margin:0;font-size:12.5px;flex:0 0 auto">${esc(d)} の記録${list.length?" ・ "+list.length+"棟":""}</div>`
+const dow=ymd=>{const [y,m,dd]=ymd.split("-").map(Number);return "日月火水木金土"[new Date(y,m-1,dd).getDay()]||""};
+body.innerHTML=`<div class="sum-datebar"><button type="button" id="sumPrev">◀ 前日</button><span class="sum-cal-btn" title="カレンダーから日付を選ぶ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><input type="date" id="sumDateIn" value="${esc(d)}" aria-label="カレンダーから日付を選ぶ"></span><button type="button" id="sumNext">翌日 ▶</button>${isToday?"":`<button type="button" id="sumToday" style="margin-left:auto">今日</button>`}</div>`
++`<div class="sum-date-lbl"><span>${esc(d)}（${dow(d)}）の記録</span>${list.length?`<span class="cnt">${list.length}棟</span>`:""}</div>`
 +`<div class="sum-kpis"><div class="sum-kpi"><div class="lbl">訪問件数</div><div class="val">${tot}<small>件</small></div></div><div class="sum-kpi met"><div class="lbl">会えた</div><div class="val">${met}<small>件</small></div></div></div>`
 +(chips?`<div class="sum-chips">${chips}</div>`:"")
 +`<div class="sum-list-hdr"><span class="hint" style="font-weight:600;color:var(--fg)">行ったアパート（エリア）</span><button type="button" id="sumCopy" ${tot?"":"disabled style='opacity:.45'"}>📋 結果をコピー</button></div>`
 +(list.length?`<div class="sum-list">${list.map(g=>`<button type="button" class="sum-item ${g.met?"has-met":""}" data-pid="${esc(g.p.id)}"><div class="sum-item-top"><b style="min-width:0;overflow-wrap:anywhere">${esc(g.p.name)}</b><span class="hint" style="white-space:nowrap">${esc(g.area)}</span></div><div class="sum-item-sub">訪問 ${g.tot}件${g.met?` ・ <b style="color:#16a34a">会えた ${g.met}件</b>`:""}</div></button>`).join("")}</div>`:`<p class="hint" style="margin:14px 0;text-align:center">${isToday?"本日":"この日"}の訪問記録はまだありません</p>`);
 $("sumPrev").onclick=()=>{sumDate=shiftDay(d,-1);drawSum()};
 $("sumNext").onclick=()=>{sumDate=shiftDay(d,1);drawSum()};
-$("sumDateIn").onchange=e=>{sumDate=e.target.value||today();drawSum()};
+const di=$("sumDateIn");
+di.onchange=e=>{sumDate=e.target.value||today();drawSum()};
+di.onclick=()=>{if(di.showPicker)try{di.showPicker()}catch(e){}};
 const stBtn=$("sumToday");if(stBtn)stBtn.onclick=()=>{sumDate=today();drawSum()};
 const cpBtn=$("sumCopy");if(cpBtn)cpBtn.onclick=async()=>{if(!tot)return;const ok=await copyText(shareText);showToast(ok?"サマリをコピーしました":"コピーできませんでした",2000)};
 body.querySelectorAll("[data-pid]").forEach(b=>b.onclick=()=>{const p=S.pins.find(x=>x.id===b.dataset.pid);if(!p)return;
