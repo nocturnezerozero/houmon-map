@@ -240,12 +240,103 @@ const API_URL = "https://script.google.com/macros/s/AKfycby46CTH2zcUn71_-sN1Py3g
 
 const claude=(()=>{
 const AUTH_KEY="visitlog_pwa_auth";
+const CACHE_DB="visitlog_cache_v1",CACHE_STORE="snap",CACHE_KEY="latest";
 const COLS=["areas","pins","records"];
 let ver=-1,role="viewer",email="",docs={areas:{},pins:{},records:{}},subs={areas:[],pins:[],records:[]},ready=null,ops=[],timer=null,flushing=false,nt={};
+let fromCache=false,cacheVerified=false,cacheTimer=null,cacheDbPromise=null;
 let auth={name:"",pass:""};
 try{const a=JSON.parse(localStorage.getItem(AUTH_KEY)||"null");if(a&&typeof a==="object")auth={name:String(a.name||""),pass:String(a.pass||"")}}catch(e){}
+const hashPass=s=>{
+  const str=String(s||"");
+  let h1=0x811c9dc5>>>0,h2=5381>>>0;
+  for(let i=0;i<str.length;i++){
+    const c=str.charCodeAt(i);
+    h1=Math.imul(h1^c,0x01000193)>>>0;
+    h2=(((h2<<5)+h2)^c)>>>0;
+  }
+  return str.length.toString(36)+":"+h1.toString(36)+":"+h2.toString(36);
+};
+const openCacheDb=()=>{
+  if(typeof indexedDB==="undefined")return Promise.resolve(null);
+  if(cacheDbPromise)return cacheDbPromise;
+  cacheDbPromise=new Promise(resolve=>{
+    let done=false;
+    const finish=v=>{if(done)return;done=true;clearTimeout(tm);if(!v)cacheDbPromise=null;resolve(v)};
+    const tm=setTimeout(()=>finish(null),2500);
+    try{
+      const req=indexedDB.open(CACHE_DB,1);
+      req.onupgradeneeded=()=>{
+        try{
+          const db=req.result;
+          if(!db.objectStoreNames.contains(CACHE_STORE))db.createObjectStore(CACHE_STORE);
+        }catch(e){}
+      };
+      req.onsuccess=()=>finish(req.result||null);
+      req.onerror=()=>finish(null);
+      req.onblocked=()=>finish(null);
+    }catch(e){finish(null)}
+  });
+  return cacheDbPromise;
+};
+const readCache=async()=>{
+  const db=await openCacheDb();
+  if(!db)return null;
+  return new Promise(resolve=>{
+    let done=false;
+    const finish=v=>{if(done)return;done=true;clearTimeout(tm);resolve(v)};
+    const tm=setTimeout(()=>finish(null),2500);
+    try{
+      const tx=db.transaction(CACHE_STORE,"readonly");
+      const req=tx.objectStore(CACHE_STORE).get(CACHE_KEY);
+      req.onsuccess=()=>finish(req.result||null);
+      req.onerror=()=>finish(null);
+      tx.onabort=()=>finish(null);
+    }catch(e){finish(null)}
+  });
+};
+const writeCacheNow=async()=>{
+  if(cacheTimer){clearTimeout(cacheTimer);cacheTimer=null}
+  if(ver<0||!auth.pass||!auth.name||flushing||ops.length||window.BULK)return false;
+  const db=await openCacheDb();
+  if(!db)return false;
+  const payload={api:API_URL,name:auth.name,pk:hashPass(auth.pass),ver:ver,role:role,email:email,docs:docs,savedAt:Date.now()};
+  return new Promise(resolve=>{
+    let done=false;
+    const finish=v=>{if(done)return;done=true;clearTimeout(tm);resolve(v)};
+    const tm=setTimeout(()=>finish(false),2500);
+    try{
+      const tx=db.transaction(CACHE_STORE,"readwrite");
+      tx.objectStore(CACHE_STORE).put(payload,CACHE_KEY);
+      tx.oncomplete=()=>finish(true);
+      tx.onerror=()=>finish(false);
+      tx.onabort=()=>finish(false);
+    }catch(e){finish(false)}
+  });
+};
+const scheduleCacheSave=()=>{
+  if(cacheTimer)clearTimeout(cacheTimer);
+  cacheTimer=setTimeout(()=>{cacheTimer=null;writeCacheNow().catch(()=>{})},120);
+};
+const clearCache=()=>{
+  if(cacheTimer){clearTimeout(cacheTimer);cacheTimer=null}
+  return openCacheDb().then(db=>{
+    if(!db)return false;
+    return new Promise(resolve=>{
+      let done=false;
+      const finish=v=>{if(done)return;done=true;clearTimeout(tm);resolve(v)};
+      const tm=setTimeout(()=>finish(false),2500);
+      try{
+        const tx=db.transaction(CACHE_STORE,"readwrite");
+        tx.objectStore(CACHE_STORE).delete(CACHE_KEY);
+        tx.oncomplete=()=>finish(true);
+        tx.onerror=()=>finish(false);
+        tx.onabort=()=>finish(false);
+      }catch(e){finish(false)}
+    });
+  }).catch(()=>false);
+};
 const saveAuth=()=>{try{localStorage.setItem(AUTH_KEY,JSON.stringify(auth))}catch(e){}};
-const clearPass=()=>{auth.pass="";saveAuth()};
+const clearPass=()=>{auth.pass="";saveAuth();clearCache()};
 
 const post=async payload=>{
   if(!API_URL||API_URL.indexOf("http")!==0)throw new Error("API_URLが未設定です。index.htmlを編集してください。");
@@ -277,7 +368,23 @@ const snap=c=>({docs:Object.keys(docs[c]||{}).map(id=>({id:id,data:()=>JSON.pars
 const notify=c=>{if(nt[c])return;nt[c]=setTimeout(()=>{nt[c]=0;(subs[c]||[]).forEach(f=>f(snap(c)))},0)};
 let lastSyncAt=0,inFlight=false,pollTimer=null,lastPollApt=false;
 const pollMs=()=>((window.__isAptOpen&&window.__isAptOpen())?20000:60000);
-const apply=r=>{role=r.role;email=r.email;if(!r.rows){lastSyncAt=Date.now();return false}if(typeof r.ver==="number"&&ver>=0&&r.ver<ver){lastSyncAt=Date.now();return false}const d={areas:{},pins:{},records:{}};r.rows.forEach(x=>{if(d[x.c]){try{d[x.c][x.id]=JSON.parse(x.j)}catch(e){}}});docs=d;ver=r.ver;lastSyncAt=Date.now();COLS.forEach(notify);return true};
+const apply=r=>{
+  const prevRole=role;
+  role=r.role;email=r.email;
+  if(!r.rows){
+    lastSyncAt=Date.now();
+    if(typeof r.ver==="number"&&r.ver>=0)ver=r.ver;
+    if(prevRole!==role)scheduleCacheSave();
+    return false;
+  }
+  if(typeof r.ver==="number"&&ver>=0&&r.ver<ver){lastSyncAt=Date.now();return false}
+  const d={areas:{},pins:{},records:{}};
+  r.rows.forEach(x=>{if(d[x.c]){try{d[x.c][x.id]=JSON.parse(x.j)}catch(e){}}});
+  docs=d;ver=r.ver;lastSyncAt=Date.now();
+  scheduleCacheSave();
+  COLS.forEach(notify);
+  return true;
+};
 const refresh=()=>post({action:"getAll",ver:ver}).then(apply);
 
 let loginOpen=false;
@@ -297,16 +404,17 @@ const askLogin=(msg,canCancel)=>{
       if(!nm){er.textContent="名前を入力してください";ni.focus();return}
       if(!pw){er.textContent="合言葉を入力してください";pi.focus();return}
       bt.disabled=true;bt.textContent="確認中…";er.textContent="";
-      const prev={name:auth.name,pass:auth.pass};
-      auth={name:nm,pass:pw};ver=-1;
+      const prev={name:auth.name,pass:auth.pass},prevVer=ver;
+      auth={name:nm,pass:pw};ver=-1;fromCache=false;
       try{
         await refresh();
         saveAuth();
+        await writeCacheNow();
         close();
         bt.disabled=false;bt.textContent="ログイン";
         resolve(true);
       }catch(e){
-        auth=prev;
+        auth=prev;ver=prevVer;
         bt.disabled=false;bt.textContent="ログイン";
         er.textContent=e&&e.authError?"合言葉が違います。確認して入力し直してください。":"接続エラー: "+((e&&e.message)||e);
       }
@@ -326,10 +434,11 @@ const handleAuthFail=msg=>{
 const flush=()=>{if(flushing){timer=null;return}const b=ops;ops=[];timer=null;if(!b.length)return;
 flushing=true;
 post({action:"saveBatch",ops:b.map(o=>({op:o.op,c:o.c,id:o.id,j:o.j}))}).then(r=>{
-  if(r.ver===ver+1)ver=r.ver;else{ver=-1;if(!window.BULK&&!ops.length)refresh().catch(()=>{})}
+  if(r.ver===ver+1){ver=r.ver;if(!window.BULK&&!ops.length)scheduleCacheSave()}
+  else{ver=-1;clearCache();if(!window.BULK&&!ops.length)refresh().catch(()=>{})}
   b.forEach(o=>o.res());
 }).catch(e=>{
-  ver=-1;
+  ver=-1;clearCache();
   if(e&&e.authError)handleAuthFail("合言葉が変更されたため保存できませんでした。ログインし直してください。");
   else if(!window.BULK&&!ops.length)refresh().catch(()=>{});
   b.forEach(o=>o.rej(e));
@@ -351,30 +460,61 @@ const col=c=>({
 const boot=async()=>{
   if(!API_URL||API_URL.indexOf("http")!==0)throw new Error("index.html の API_URL にGASのURLを設定してください");
   if(auth.pass&&auth.name){
+    try{
+      const c=await readCache();
+      if(c&&c.api===API_URL&&c.name===auth.name&&c.pk===hashPass(auth.pass)&&typeof c.ver==="number"&&c.ver>=0&&c.docs&&typeof c.docs==="object"&&c.docs.areas&&c.docs.pins&&c.docs.records){
+        docs=c.docs;ver=c.ver;role=c.role||"viewer";email=c.email||auth.name;lastSyncAt=0;fromCache=true;cacheVerified=false;
+        return;
+      }
+    }catch(e){}
     try{await refresh();return}
     catch(e){
       if(e&&e.authError){clearPass();await askLogin("合言葉が変更されたか正しくありません。入力し直してください。",false);return}
       throw e;
     }
   }else{
+    clearCache();
     await askLogin("",false);
   }
 };
 
 const schedulePoll=delay=>{clearTimeout(pollTimer);pollTimer=null;if(document.hidden)return;const ms=typeof delay==="number"?Math.max(0,delay):pollMs();pollTimer=setTimeout(()=>poll({}),ms)};
 const poll=async(opts)=>{const force=!!(opts&&opts.force);if(!ready||window.BULK||loginOpen||!auth.pass||flushing||ops.length){if(!document.hidden)schedulePoll();return{ok:false,skipped:true}}if(!force&&document.hidden)return{ok:false,skipped:true};if(inFlight)return{ok:false,skipped:true};if(!force&&Date.now()-lastSyncAt<8000){schedulePoll(pollMs()-(Date.now()-lastSyncAt));return{ok:false,skipped:true}}inFlight=true;clearTimeout(pollTimer);pollTimer=null;try{const changed=await refresh();return{ok:true,changed:changed}}catch(e){if(e&&e.authError)handleAuthFail();return{ok:false,err:e}}finally{inFlight=false;if(!document.hidden)schedulePoll()}};
-const setPollMode=()=>{const open=!!(window.__isAptOpen&&window.__isAptOpen());if(open===lastPollApt)return;lastPollApt=open;if(!ready||document.hidden)return;const ms=open?20000:60000;const rem=ms-(Date.now()-lastSyncAt);if(open&&rem<=0)poll({});else schedulePoll(rem)};
+const setPollMode=()=>{const open=!!(window.__isAptOpen&&window.__isAptOpen());if(open===lastPollApt)return;lastPollApt=open;if(!ready||document.hidden||(fromCache&&!cacheVerified))return;const ms=open?20000:60000;const rem=ms-(Date.now()-lastSyncAt);if(open&&rem<=0)poll({});else schedulePoll(rem)};
 document.addEventListener("visibilitychange",()=>{if(document.hidden){clearTimeout(pollTimer);pollTimer=null}else{poll({})}});
 
 return{
   info:()=>({role:role,email:email}),
+  isFromCache:()=>fromCache&&!cacheVerified,
+  verifyCache:async()=>{
+    if(!fromCache||cacheVerified)return{ok:true,changed:false,skipped:true};
+    cacheVerified=true;
+    if(inFlight||flushing||ops.length||window.BULK||loginOpen||!auth.pass){
+      if(!document.hidden)schedulePoll();
+      return{ok:false,skipped:true};
+    }
+    inFlight=true;clearTimeout(pollTimer);pollTimer=null;
+    const prevRole=role;
+    try{
+      const changed=await refresh();
+      if(prevRole!==role){await writeCacheNow();location.reload();return{ok:true,changed:true,reloaded:true}}
+      return{ok:true,changed:changed};
+    }catch(e){
+      if(e&&e.authError){handleAuthFail("合言葉が変更されたか正しくありません。入力し直してください。");return{ok:false,authError:true,err:e}}
+      return{ok:false,err:e};
+    }finally{
+      inFlight=false;
+      if(!document.hidden)schedulePoll();
+    }
+  },
+  onBulkDone:()=>{if(ver>=0)scheduleCacheSave();else if(!flushing&&!ops.length)refresh().catch(()=>{})},
   switchUser:()=>{askLogin("",true).then(ok=>{if(ok)location.reload()})},
   syncNow:()=>poll({force:true}),
   setPollMode:setPollMode,
   use:async n=>{
     if(!ready)ready=boot();
     await ready;
-    if(!pollTimer&&!document.hidden)schedulePoll();
+    if(!pollTimer&&!document.hidden&&!(fromCache&&!cacheVerified))schedulePoll();
     if(n==="db")return{collection:col};
     if(n==="user")return{id:async()=>email,canEdit:async()=>role==="admin"};
     return null;
@@ -389,7 +529,7 @@ let histReady=false,inPop=false,curH=0,histBusy=false,histTimer=null,histQueued=
 const VIEW_KEY="visitlog_pwa_view";let viewRestored=false,settingView=false,lastViewStr="";
 function syncHist(){if(!histReady||inPop||histQueued)return;histQueued=true;Promise.resolve().then(syncHistNow)}
 function saveView(){if(!viewRestored||settingView)return;try{const v={area:selA,pin:selP||null,lm:selL||null,room:(selP&&selR)?selR:null,map:null};if(FOCUS&&typeof FOCUS.lat==="number"&&typeof FOCUS.lng==="number"){v.map={lat:+FOCUS.lat.toFixed(6),lng:+FOCUS.lng.toFixed(6),z:FOCUS.z}}else if(LM){const c=LM.getCenter();v.map={lat:+c.lat.toFixed(6),lng:+c.lng.toFixed(6),z:LM.getZoom()}}const s=JSON.stringify(v);if(s!==lastViewStr){lastViewStr=s;localStorage.setItem(VIEW_KEY,s)}}catch(e){}}
-function restoreView(){if(viewRestored)return;let v=null;try{const raw=localStorage.getItem(VIEW_KEY);if(raw)v=JSON.parse(raw)}catch(e){}let changed=false,note="";if(v&&typeof v==="object"){const vm=(v.map&&typeof v.map==="object"&&typeof v.map.lat==="number"&&typeof v.map.lng==="number"&&isFinite(v.map.lat)&&isFinite(v.map.lng)&&Math.abs(v.map.lat)<=90&&Math.abs(v.map.lng)<=180&&typeof v.map.z==="number"&&isFinite(v.map.z)&&v.map.z>=1&&v.map.z<=21)?v.map:null;const p=(typeof v.pin==="string"&&v.pin)?S.pins.find(x=>x.id===v.pin):null;const l=(!p&&typeof v.lm==="string"&&v.lm)?S.lms.find(x=>x.id===v.lm):null;if(p){selA=S.areas.some(a=>a.id===p.area)?p.area:S.areas[0].id;selP=p.id;selL=null;selR=(typeof v.room==="string"&&v.room&&(p.rooms||[]).some(r=>r.no===v.room))?v.room:null;if(vm)FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};else if(p.lat!=null&&p.lng!=null)FOCUS={lat:p.lat,lng:p.lng,z:17};note="前回の「"+p.name+"」"+(selR?"（"+selR+"号室）":"")+"から再開しました";changed=true}else if(l){selA=S.areas.some(a=>a.id===l.area)?l.area:S.areas[0].id;selL=l.id;selP=selR=null;if(vm)FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};else if(l.lat!=null&&l.lng!=null)FOCUS={lat:l.lat,lng:l.lng,z:17};note="前回の目印「"+l.name+"」から再開しました";changed=true}else{if(typeof v.area==="string"&&S.areas.some(a=>a.id===v.area)){selA=v.area;changed=true}if(vm){FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};changed=true}if(typeof v.pin==="string"&&v.pin)note="前回開いていたアパートが見つからないため、一覧画面を表示します"}}if(changed){drawTabs();drawAset();drawMap();drawPanel()}viewRestored=true;saveView();if(window.__syncPollMode)window.__syncPollMode();if(note)showToast(note,2500)}
+function restoreView(){if(viewRestored)return;let v=null;try{const raw=localStorage.getItem(VIEW_KEY);if(raw)v=JSON.parse(raw)}catch(e){}let changed=false,note="";if(v&&typeof v==="object"){const vm=(v.map&&typeof v.map==="object"&&typeof v.map.lat==="number"&&typeof v.map.lng==="number"&&isFinite(v.map.lat)&&isFinite(v.map.lng)&&Math.abs(v.map.lat)<=90&&Math.abs(v.map.lng)<=180&&typeof v.map.z==="number"&&isFinite(v.map.z)&&v.map.z>=1&&v.map.z<=21)?v.map:null;const p=(typeof v.pin==="string"&&v.pin)?S.pins.find(x=>x.id===v.pin):null;const l=(!p&&typeof v.lm==="string"&&v.lm)?S.lms.find(x=>x.id===v.lm):null;if(p){selA=S.areas.some(a=>a.id===p.area)?p.area:S.areas[0].id;selP=p.id;selL=null;selR=(typeof v.room==="string"&&v.room&&(p.rooms||[]).some(r=>r.no===v.room))?v.room:null;if(vm)FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};else if(p.lat!=null&&p.lng!=null)FOCUS={lat:p.lat,lng:p.lng,z:17};note="前回の「"+p.name+"」"+(selR?"（"+selR+"号室）":"")+"から再開しました";changed=true}else if(l){selA=S.areas.some(a=>a.id===l.area)?l.area:S.areas[0].id;selL=l.id;selP=selR=null;if(vm)FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};else if(l.lat!=null&&l.lng!=null)FOCUS={lat:l.lat,lng:l.lng,z:17};note="前回の目印「"+l.name+"」から再開しました";changed=true}else{if(typeof v.area==="string"&&S.areas.some(a=>a.id===v.area)){selA=v.area;changed=true}if(vm){FOCUS={lat:vm.lat,lng:vm.lng,z:vm.z};changed=true}if(typeof v.pin==="string"&&v.pin)note="前回開いていたアパートが見つからないため、一覧画面を表示します"}}mapReady=true;if(changed){drawTabs();drawAset();drawMap();drawPanel()}else{drawMap()}viewRestored=true;saveView();if(window.__syncPollMode)window.__syncPollMode();if(note)showToast(note,2500)}
 function fix(o){o.pins=o.pins||[];o.areas=Array.isArray(o.areas)?o.areas:[];o.lms=Array.isArray(o.lms)?o.lms:[];
 if(!o.areas.length)o.areas.push({id:"a1",name:"エリア1",bg:o.bg||""});
 delete o.bg;const ids=new Set(o.areas.map(a=>a.id));
@@ -440,20 +580,25 @@ const d=document.createElement("div");d.className="card";d.innerHTML="以前の�
 $("migo").onclick=()=>{S=fix({bg:bg,pins:ps,areas:as});S.pins.forEach(p=>(p.rooms||[]).forEach(r=>(r.visits=r.visits||[]).forEach(v=>{if(!v.id)v.id=uid()})));selA=S.areas[0].id;save();d.remove();drawTabs();drawAset();drawMap();drawPanel()};return}}catch(e){}}
 async function initDb(){try{
 const [db,user]=await Promise.all([claude.use("db"),claude.use("user")]);
-if(!db||!user){setSt("⚠ クラウドに接続できず、この端末にのみ保存しています",true);ldOff();return}
+if(!db||!user){setSt("⚠ クラウドに接続できず、この端末にのみ保存しています",true);ldOff();if(!mapReady){mapReady=true;drawMap()}return}
 const id=await user.id();
 const w0=claude.info();
 RO=!(await user.canEdit());document.body.classList.toggle("ro",RO);document.body.classList.toggle("vw",w0.role==="viewer");if(RO)showSet=false;
+const connLabel=()=>{const w=claude.info();return RO?(w.role==="viewer"?"☁ 接続済み（閲覧のみ："+w.email+"）":"☁ 接続済み（一般："+w.email+"）"):"☁ 接続済み（管理者："+w.email+"）"};
 COLA=db.collection("areas");COLP=db.collection("pins");COLR=db.collection("records");OLD=db.collection("visits");PRIV=db.collection("data/users/"+id);
 const got={};
 const sub=(col,key,set)=>col.onSnapshot(snap=>{if(abandoned)return;const m={};
 snap.docs.forEach(d=>{const x=d.data()||{};if(x[key])m[d.id]=clone(x[key])});
 set(m);got[key]=true;
-if(got.area&&got.pin&&got.rec&&got.lm){if(!DB){DB=db;ldOff();{const w=claude.info();setSt(RO?(w.role==="viewer"?"☁ 接続済み（閲覧のみ："+w.email+"）":"☁ 接続済み（一般："+w.email+"）"):"☁ 接続済み（管理者："+w.email+"）")};recompute();restoreView();
+if(got.area&&got.pin&&got.rec&&got.lm){if(!DB){DB=db;ldOff();recompute();restoreView();
+if(claude.isFromCache&&claude.isFromCache()){
+setSt("☁ キャッシュ表示中（最新を確認中…）");
+claude.verifyCache().then(res=>{if(res&&res.ok){setSt(connLabel());if(res.changed)showToast("🔄 最新のデータを反映しました",2500)}else if(res&&!res.authError&&!res.skipped){setSt("⚠ オフラインのためキャッシュを表示中（更新ボタンで再接続）",true)}});
+}else{setSt(connLabel())}
 if(!RO&&!Object.keys(RP).length&&!Object.keys(RA).length){if(LS&&LS.pins&&LS.pins.length)offerMigrate();else checkOld()}}else recompute()}
-},e=>{ldOff();setSt("⚠ 読み込みエラー: "+((e&&e.code)||"")+" "+((e&&e.message)||e),true)});
+},e=>{ldOff();setSt("⚠ 読み込みエラー: "+((e&&e.code)||"")+" "+((e&&e.message)||e),true);if(!mapReady){mapReady=true;drawMap()}});
 sub(COLA,"area",m=>{RA=m});sub(COLP,"pin",m=>{RP=m});sub(COLP,"lm",m=>{RL=m});sub(COLR,"rec",m=>{RR=m});
-}catch(e){ldOff();setSt("⚠ クラウド接続エラー: "+((e&&e.message)||e),true)}}
+}catch(e){ldOff();setSt("⚠ クラウド接続エラー: "+((e&&e.message)||e),true);if(!mapReady){mapReady=true;drawMap()}}}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
@@ -532,29 +677,34 @@ document.addEventListener("pointerdown",e=>{if(sqOpen&&$("swrap")&&!$("swrap").c
 ["qAbs","qRef"].forEach(id=>{$(id).addEventListener("mousedown",e=>e.preventDefault())});
 $("qAbs").onclick=()=>{const q=kn($("sq").value.trim()),on=(q!=="不在");sqOpen=false;$("sq").value=on?"不在":"";$("sq").blur();drawSearch()};
 $("qRef").onclick=()=>{const q=kn($("sq").value.trim()),on=!(q==="拒否"||q==="訪問拒否");sqOpen=false;$("sq").value=on?"拒否":"";$("sq").blur();drawSearch()};
-let LM=null,LBase="std",LTs={},LAid=null,LLoad=0,FOCUS=null,LPs=[];
+let LM=null,LBase="std",LTs={},LAid=null,LLoad=0,LCbs=[],mapReady=false,FOCUS=null,LPs=[];
 function loadLeaflet(cb){
-if(window.L){cb();return}
+if(window.L){if(cb)cb();return}
+if(cb)LCbs.push(cb);
 if(LLoad===1)return;LLoad=1;
 const SRC=[["https:\/\/cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js","https:\/\/cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"],["https:\/\/cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js","https:\/\/cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"]];
-const tryN=i=>{if(i>=SRC.length){LLoad=0;setSt("⚠ 地図の部品が読み込めません（通信状況を確認してください）",true);return}
+const tryN=i=>{if(i>=SRC.length){LLoad=0;LCbs=[];setSt("⚠ 地図の部品が読み込めません（通信状況を確認してください）",true);return}
 let done=false;const l=document.createElement("link");l.rel="stylesheet";l.href=SRC[i][1];document.head.appendChild(l);
 const s=document.createElement("script");
 const tm=setTimeout(()=>{if(done)return;done=true;tryN(i+1)},10000);
-s.onload=()=>{if(done)return;done=true;clearTimeout(tm);if(window.L){LLoad=2;cb()}else tryN(i+1)};
+s.onload=()=>{if(done)return;done=true;clearTimeout(tm);if(window.L){LLoad=2;const q=LCbs;LCbs=[];q.forEach(fn=>{try{fn()}catch(e){}})}else tryN(i+1)};
 s.onerror=()=>{if(done)return;done=true;clearTimeout(tm);tryN(i+1)};
 s.src=SRC[i][0];document.head.appendChild(s)};
 tryN(0)}
 function showLM(A){
-if(!window.L){loadLeaflet(()=>{showLM(curArea())});return}
+if(!mapReady){if(!window.L)loadLeaflet();return}
+if(!window.L){loadLeaflet(()=>{if(mapReady)showLM(curArea())});return}
 if(!LM){
 LM=L.map($("lmap"),{zoomControl:true,maxZoom:21});
 const att='<a href="https:\/\/maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>';
 LTs.std=L.tileLayer("https:\/\/tile.openstreetmap.org/{z}/{x}/{y}.png",{maxNativeZoom:19,maxZoom:21,attribution:'© <a href="https:\/\/www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors'});
 LTs.ph=L.tileLayer("https:\/\/cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg",{maxNativeZoom:18,maxZoom:21,attribution:att});
 LBase="std";LTs.std.addTo(LM);LM.on("click",mapClick);LM.on("moveend zoomend",saveView);LM.on("moveend",()=>{if(!settingView)drawLP()});LAid=null}
-settingView=true;try{const ak=A.id+"|"+A.lat+"|"+A.lng+"|"+A.z;if(LAid!==ak){LAid=ak;LM.setView([A.lat||34.5946,A.lng||133.7721],A.z||15)}
-if(FOCUS){LM.setView([FOCUS.lat,FOCUS.lng],FOCUS.z);FOCUS=null}}finally{settingView=false}
+settingView=true;try{
+const ak=A.id+"|"+A.lat+"|"+A.lng+"|"+A.z;
+if(FOCUS){LAid=ak;LM.setView([FOCUS.lat,FOCUS.lng],FOCUS.z);FOCUS=null}
+else if(LAid!==ak){LAid=ak;LM.setView([A.lat||34.5946,A.lng||133.7721],A.z||15)}
+}finally{settingView=false}
 setTimeout(()=>LM.invalidateSize(),0);drawLP()}
 function drawLP(){if(!LM)return;LPs.forEach(m=>LM.removeLayer(m));LPs=[];const cu=cutoff();
 let bnd=null;
@@ -765,7 +915,7 @@ $("vd").onchange=paintSel;paintSel();
 el.querySelectorAll("[data-memo]").forEach(b=>b.onclick=()=>{editV=b.dataset.memo;drawPanel();const i=$("vme");if(i)i.focus()});
 if($("vms"))$("vms").onclick=()=>{const v=r.visits.find(x=>x.id===editV);if(v)v.m=$("vme").value.trim();editV=null;save();drawPanel()};
 el.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>sure(b,()=>{r.visits=r.visits.filter(v=>v.id!==b.dataset.del);save();drawPanel()}))}}
-drawMap();drawPanel();
+loadLeaflet();drawPanel();
 
 {const P=$("panel");let T=null;
 const hv=(a,b)=>{const R=6371e3,r=x=>x*Math.PI/180,u=r(b.lat-a.lat),v=r(b.lng-a.lng),h=Math.sin(u/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(v/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
@@ -905,7 +1055,7 @@ await run(()=>Promise.all(part.map(k=>{const col=colOf[{a:"A",p:"P",r:"R"}[k[0]]
 part.forEach(k=>{delete cache[k]});n+=part.length;msg()}
 setSt("☁ 取り込みました（"+tot+"件を保存）")
 }catch(err){setSt("⚠ 取り込みが途中で止まりました（"+n+" / "+tot+"）: "+((err&&err.message)||err),true)}
-finally{window.BULK=false}}
+finally{window.BULK=false;if(claude.onBulkDone)claude.onBulkDone()}}
 let ADD=null,NC=0;
 const nid=()=>Date.now().toString(36)+"i"+(NC++).toString(36)+Math.random().toString(36).slice(2,4);
 function planAdd(d){
@@ -981,7 +1131,7 @@ async function runAdd(){
   }catch(err){
     setSt("⚠ 取り込みが途中で止まりました（"+n+" / "+tot+"）: "+((err&&err.message)||err),true);
   }finally{
-    window.BULK=false;$("addf").value="";
+    window.BULK=false;if(claude.onBulkDone)claude.onBulkDone();$("addf").value="";
   }
   drawTabs();drawAset();drawMap();drawPanel();
 }
