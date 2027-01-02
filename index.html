@@ -53,7 +53,15 @@ button{cursor:pointer}button.pri{background:var(--pri);color:#fff;border-color:v
 .floors{display:flex;flex-direction:column;gap:6px;margin:8px 0 2px;overflow-x:auto;padding:3px 2px 8px;-webkit-overflow-scrolling:touch}.floors::-webkit-scrollbar{height:8px}.floors::-webkit-scrollbar-track{background:rgba(128,128,128,.22);border-radius:4px}.floors::-webkit-scrollbar-thumb{background:rgba(128,128,128,.7);border-radius:4px}.fh{text-align:center;margin:0 0 6px}.floor{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;width:max-content;min-width:100%}.floor h4{margin:0;flex:0 0 34px;font-size:13px;color:var(--mut);position:sticky;left:0;background:var(--card);z-index:1}.floor .room{flex:0 0 auto}
 .me{position:absolute;transform:translate(-50%,-50%);pointer-events:none}.me i{display:block;width:18px;height:18px;border-radius:50%;background:#1e3a8a;border:3px solid #fff;box-shadow:0 0 0 3px #1e3a8a66,0 1px 4px #0008;animation:blk 1s ease-in-out infinite}
 .room.pk{outline:3px solid #e11d48;outline-offset:1px}.floor h4.sl{cursor:pointer;text-decoration:underline}
-.room{min-width:58px;text-align:center;font-weight:600;border-width:2px}
+.room{position:relative;overflow:hidden;min-width:58px;text-align:center;font-weight:600;border-width:2px}
+.room .rno{display:inline-block}
+.room .rdt{display:none;position:absolute;inset:0;align-items:center;justify-content:center;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px;letter-spacing:-0.03em;line-height:1;padding:0 2px}
+.room .rdt.lg{font-size:10.5px;letter-spacing:-0.05em}
+.room .rdt.empty{opacity:.45}
+.floors.show-date .room .rno{visibility:hidden}
+.floors.show-date .room .rdt{display:flex}
+.rdate-btn{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;white-space:nowrap}
+.rdate-btn.held{background:var(--pri);color:#fff;border-color:var(--pri);outline:none}
 .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
 .hist{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd)}
 .dt td,.dt th{padding:6px 9px}.dt th{position:sticky;top:0;z-index:2;background:var(--card);box-shadow:0 1px 0 var(--bd)}.dt th:first-child{left:0;z-index:4}a.gm{display:inline-block;text-decoration:none;color:#fff;background:var(--pri);border:1px solid var(--pri);border-radius:8px;padding:7px 11px;white-space:nowrap}.hint{color:var(--mut);font-size:13px}.x{color:#dc2626;border:1px solid #dc2626;background:none;padding:3px 9px;font-size:13px}
@@ -614,6 +622,20 @@ const serviceYearRange=base=>{const d=base||new Date(),y=d.getFullYear(),sy=d.ge
 function stat(r,cc){const c=cc||cutoff();const a=(r.visits||[]).slice().sort(cmpVisitAsc);if(!a.length)return -1;
 const z=a[a.length-1],l=T(z);if(l==="met")return z.d>=c?0:-1;if(l==="post")return z.d>=c?6:-1;if(l==="vac")return 5;if(l==="ref")return 7;if(l==="nv")return 8;
 let n=0;for(let i=a.length-1;i>=0;i--){const t=T(a[i]);if(t==="met"||t==="post"||t==="vac"||t==="ref"||t==="nv")break;if(t==="abs")n++}return Math.min(n,4)}
+function latestDateLabel(r,y1){
+  const a=(r.visits||[]).slice().sort(cmpVisitAsc);
+  if(!a.length)return "";
+  const raw=String(a[a.length-1].d||"").trim();
+  if(!raw)return "";
+  const m=raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if(!m)return raw;
+  const mm=m[2].padStart(2,"0"),dd=m[3].padStart(2,"0");
+  const normD=m[1]+"-"+mm+"-"+dd;
+  return normD>=y1?(mm+"/"+dd):(m[1].slice(-2)+"/"+mm+"/"+dd);
+}
+let clearDatePeek=null;
+window.addEventListener("blur",()=>{if(clearDatePeek)clearDatePeek()});
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&clearDatePeek)clearDatePeek()});
 const colorOf=s=>s<0?"var(--card)":COL[s];
 const ROOMLEG='<div class="legend"><b>部屋の色</b>'+LBL.map((l,i)=>`<span><span class="dot" style="background:${COL[i]}"></span>${l}</span>`).join("")+`<span><span class="dot" style="background:var(--card);border:1px solid var(--bd)"></span>未訪問（会えた・ポスティングは6か月後）</span></div>`;
 $("legend").innerHTML=`<b>ピンの色</b><span><span class="dot" style="background:var(--pri)"></span>6か月以内に訪問あり</span><span><span class="dot" style="background:#facc15"></span>6か月以上訪問なし</span><span><span class="dot" style="background:#e11d48"></span>選択中（点滅）</span><span><span class="dot" style="background:#9333ea"></span>目印（部屋・履歴なし）</span>`;
@@ -833,23 +855,24 @@ else{b=a.slice();const s=sel.slice();if(how==="left"){for(let k=1;k<b.length;k++
 else{for(let k=b.length-2;k>=0;k--)if(s[k]&&!s[k+1]){[b[k+1],b[k]]=[b[k],b[k+1]];[s[k+1],s[k]]=[s[k],s[k+1]]}}}
 ix.forEach((pi,k)=>{p.rooms[pi]=b[k]})});p.mo=true}
 function roomsHtml(p){if(!p.rooms.length)return '<span class="hint">部屋がありません</span>';
+const y1=cutoff(12);
 const g={};p.rooms.forEach(r=>{const f=floorOf(p,r);(g[f]=g[f]||[]).push(r)});
 const cols=Object.keys(g).map(Number).sort((a,b)=>(b||-1)-(a||-1));
-const w=Math.max(58,Math.max(...p.rooms.map(r=>String(r.no).length))*13+24);return '<div class="floors">'+cols.map(f=>`<div class="floor"><h4 class="${selMode?"sl":""}" data-nos="${esc(JSON.stringify(g[f].map(r=>r.no)))}">${f?f+"階":"他"}</h4>${g[f].map(r=>{const s=stat(r);return `<button class="room ${r.no===selR&&!selMode?"on":""} ${selMode&&selSet.has(r.no)?"pk":""}" data-no="${esc(r.no)}" style="min-width:${w}px;background:${colorOf(s)};color:${s<0?"var(--fg)":(s===7||s===0||s===8)?"#fff":"#1c1f26"}">${esc(r.no)}</button>`}).join("")}</div>`).join("")+'</div>'}
+const w=Math.max(58,Math.max(...p.rooms.map(r=>String(r.no).length))*13+24);return '<div class="floors">'+cols.map(f=>`<div class="floor"><h4 class="${selMode?"sl":""}" data-nos="${esc(JSON.stringify(g[f].map(r=>r.no)))}">${f?f+"階":"他"}</h4>${g[f].map(r=>{const s=stat(r),dl=latestDateLabel(r,y1);return `<button class="room ${r.no===selR&&!selMode?"on":""} ${selMode&&selSet.has(r.no)?"pk":""}" data-no="${esc(r.no)}" style="min-width:${w}px;background:${colorOf(s)};color:${s<0?"var(--fg)":(s===7||s===0||s===8)?"#fff":"#1c1f26"}"><span class="rno">${esc(r.no)}</span><span class="rdt ${dl?(dl.length>5?"lg":""):"empty"}" aria-hidden="true">${esc(dl||"―")}</span></button>`}).join("")}</div>`).join("")+'</div>'}
 function sure(b,fn){if(b.dataset.arm){fn();return}b._t=b.textContent;b.dataset.arm=1;b.textContent=b.dataset.arml||"もう一度タップで削除";b.style.background="#dc2626";b.style.color="#fff";
 setTimeout(()=>{if(b.isConnected){delete b.dataset.arm;b.textContent=b._t;b.style.background="";b.style.color=""}},3000)}
-function drawLmPanel(l,focusName){const el=$("panel");el._pid=null;el._rid=null;
+function drawLmPanel(l,focusName){clearDatePeek=null;const el=$("panel");el._pid=null;el._rid=null;
 el.innerHTML=`<div class="card"><div class="row"><span class="dot" style="background:#9333ea"></span><input id="lname" ${(RO||!adminOn)?"readonly":""} value="${esc(l.name)}" style="flex:1 1 60%;min-width:0;font-weight:700"><button id="lmove" class="adm ${moveMode?"on":""}">${moveMode?"地図をタップ…":"📍 移動"}</button><button id="ldel" class="x adm">🗑 目印を削除</button></div><p class="hint" style="margin:0">目印は、場所の目安用の点です。部屋・履歴はありません。</p></div>`;
 if(focusName){const n=$("lname");n.focus();n.select()}
 $("lname").onchange=e=>{if(RO||!adminOn){e.target.value=l.name;return}l.name=e.target.value.trim()||"名称未設定";save();drawMap()};
 $("lmove").onclick=()=>{moveMode=!moveMode;addMode=false;setSt(moveMode?"地図をタップして、新しい位置を選んでください":"");drawMap();drawPanel()};
 $("ldel").onclick=e=>sure(e.currentTarget,()=>{S.lms=S.lms.filter(x=>x!==l);selL=null;save();drawMap();drawPanel()})}
 let SW={ids:[],i:0,o:null};
-function drawPanel(focusName,keepInput){syncHist();saveView();if(window.__syncPollMode)window.__syncPollMode();const el=$("panel");const p=S.pins.find(x=>x.id===selP);
+function drawPanel(focusName,keepInput){syncHist();saveView();if(window.__syncPollMode)window.__syncPollMode();clearDatePeek=null;const el=$("panel");const p=S.pins.find(x=>x.id===selP);
 if(!p){const lm=S.lms.find(x=>x.id===selL);if(lm){drawLmPanel(lm,focusName);return}el._pid=null;el._rid=null;el.innerHTML="";return}
 if(el._pid!==p.id){selMode=false;selSet.clear()}
-const sw=p.lat!=null,first=!(SW.ids[SW.i]===p.id&&SW.i>0);
-let h=`<div class="card">${sw?`<div class="swnav"><button data-nav="-1" ${first?"disabled":""}>◀ 前へ</button><span>左右にフリック<br>でも切り替え</span><button data-nav="1">次へ ▶</button></div>`:""}<div class="row" style="flex-wrap:nowrap"><input id="pname" ${(RO||!adminOn)?"readonly":""} value="${esc(p.name)}" style="flex:1;min-width:0;font-weight:700"><button id="pclose" type="button" class="cbtn" aria-label="閉じる">×</button></div>${isCoord(p.lat,p.lng)?`<div class="row"><a class="gm" href="${esc(routeUrl(p))}" target="_blank" rel="noopener">🧭 ルート案内</a></div>`:""}
+const sw=p.lat!=null,first=!(SW.ids[SW.i]===p.id&&SW.i>0),hasRoute=isCoord(p.lat,p.lng),hasRooms=p.rooms.length>0;
+let h=`<div class="card">${sw?`<div class="swnav"><button data-nav="-1" ${first?"disabled":""}>◀ 前へ</button><span>左右にフリック<br>でも切り替え</span><button data-nav="1">次へ ▶</button></div>`:""}<div class="row" style="flex-wrap:nowrap"><input id="pname" ${(RO||!adminOn)?"readonly":""} value="${esc(p.name)}" style="flex:1;min-width:0;font-weight:700"><button id="pclose" type="button" class="cbtn" aria-label="閉じる">×</button></div>${(hasRoute||hasRooms)?`<div class="row">${hasRoute?`<a class="gm" href="${esc(routeUrl(p))}" target="_blank" rel="noopener">🧭 ルート案内</a>`:""}${hasRooms?`<button id="rdateBtn" type="button" class="rdate-btn" aria-pressed="false" title="押している間だけ最新の訪問日を表示">📅 日付表示</button>`:""}</div>`:""}
 ${roomsHtml(p)}${ROOMLEG}<div class="adm admbox"><div class="hint"><b>🛠 このアパートの管理</b></div><div class="row"><button id="pmove" class="${moveMode?"on":""}">${moveMode?"地図をタップ…":"📍 移動"}</button><button id="pdel" class="x">🗑 このアパートを削除（部屋情報も消えます）</button></div>${selHtml()}<div class="row"><input id="rin" placeholder="部屋番号（例: 101,102 または 201-208）" style="flex:1"><button id="radd">部屋を追加</button></div><div class="row"><span class="hint">エリア変更</span><select id="parea" style="font:inherit;padding:6px">${S.areas.map(a=>`<option value="${esc(a.id)}" ${a.id===p.area?"selected":""}>${esc(a.name)}</option>`).join("")}</select></div></div></div>`;
 const r=selMode?null:p.rooms.find(x=>x.no===selR);
 if(r){const vs=[...(r.visits||[])].sort(cmpVisitDesc);
@@ -863,6 +886,16 @@ const _f2=el.querySelector(".floors");if(_f2&&_sl)_f2.scrollLeft=_sl;if(_f2&&_f2
 if(focusName){const n=$("pname");n.focus();n.select()}
 $("pclose").onclick=()=>{selP=null;selR=null;selT=null;editV=null;selMode=false;selSet.clear();moveMode=false;SW={ids:[],i:0,o:null};drawMap();drawPanel()};
 if($("rclose"))$("rclose").onclick=()=>{selR=null;selT=null;editV=null;drawPanel()};
+{const rdb=$("rdateBtn");if(rdb&&_f2){
+  const setDateShow=on=>{_f2.classList.toggle("show-date",on);rdb.classList.toggle("held",on);rdb.setAttribute("aria-pressed",on?"true":"false")};
+  clearDatePeek=()=>setDateShow(false);
+  rdb.addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();try{rdb.setPointerCapture(e.pointerId)}catch(_){}setDateShow(true)});
+  ["pointerup","pointercancel","lostpointercapture","blur"].forEach(ev=>rdb.addEventListener(ev,()=>setDateShow(false)));
+  rdb.addEventListener("contextmenu",e=>e.preventDefault());
+  rdb.addEventListener("touchstart",e=>e.stopPropagation(),{passive:true});
+  rdb.addEventListener("keydown",e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();setDateShow(true)}});
+  rdb.addEventListener("keyup",e=>{if(e.key===" "||e.key==="Enter")setDateShow(false)});
+}}
 $("pmove").onclick=()=>{moveMode=!moveMode;addMode=false;setSt(moveMode?"地図をタップして、新しい位置を選んでください":"");drawMap();drawPanel()};
 $("pname").onchange=e=>{if(RO||!adminOn){e.target.value=p.name;return}p.name=e.target.value.trim()||"名称未設定";save();drawMap()};
 $("pdel").onclick=()=>{if(RO)return;
@@ -920,7 +953,7 @@ loadLeaflet();drawPanel();
 {const P=$("panel");let T=null;
 const hv=(a,b)=>{const R=6371e3,r=x=>x*Math.PI/180,u=r(b.lat-a.lat),v=r(b.lng-a.lng),h=Math.sin(u/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(v/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
 const fm=m=>m<1e3?Math.round(m)+"m":(m/1e3).toFixed(1)+"km";
-const blocked=el=>{for(let e=el;e&&e!==P;e=e.parentElement){const g=e.tagName;if(g==="INPUT"||g==="TEXTAREA"||g==="SELECT"||e.isContentEditable)return true;if(e.scrollWidth>e.clientWidth+2&&/(auto|scroll)/.test(getComputedStyle(e).overflowX))return true}return false};
+const blocked=el=>{for(let e=el;e&&e!==P;e=e.parentElement){const g=e.tagName;if(g==="INPUT"||g==="TEXTAREA"||g==="SELECT"||e.isContentEditable||e.id==="rdateBtn"||(e.classList&&e.classList.contains("rdate-btn")))return true;if(e.scrollWidth>e.clientWidth+2&&/(auto|scroll)/.test(getComputedStyle(e).overflowX))return true}return false};
 const go=dir=>{const cur=S.pins.find(x=>x.id===selP);if(!cur||cur.lat==null)return;
 if(SW.ids[SW.i]!==selP){const o={lat:cur.lat,lng:cur.lng};SW={o,i:0,ids:[cur.id].concat(S.pins.filter(x=>x.id!==cur.id&&x.lat!=null).map(x=>({id:x.id,d:hv(o,x)})).sort((a,b)=>a.d-b.d).map(x=>x.id))}}
 const ni=SW.i+dir;if(ni<0){setSt("ここが出発点のアパートです（これより前はありません）");return}if(ni>=SW.ids.length)return;
